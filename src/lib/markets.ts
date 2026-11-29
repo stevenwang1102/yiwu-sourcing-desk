@@ -321,6 +321,8 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultMarket: "US",
   markets: ["US", "UK", "DE", "AU", "ME", "JP", "ES", "MX", "IT", "FR", "PT", "BR", "NL", "PL", "KR"],
   categories: ["3c", "wellness", "home", "kids", "funny"],
+  customCategories: [],
+  categoryNames: {},
   currency: "USD",
   fxUsdCny: 7.2,
   inquiryRate: 0.02,
@@ -332,6 +334,7 @@ export function marketName(id: MarketId) {
   return MARKET_MAP[id].name;
 }
 
-export function categoryName(id: CategoryId) {
-  return CATEGORY_MAP[id].name;
+export function categoryName(id: CategoryId, names?: Partial<Record<CategoryId, string>>) {
+  const override = names?.[id]?.trim();
+  return override || CATEGORY_MAP[id].name;
 }

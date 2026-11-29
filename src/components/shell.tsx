@@ -3,7 +3,8 @@
 import { BrandLockup } from "@/components/brand-lockup";
 import { FieldSelect, LinkButton, ProvBadge } from "@/components/bits";
 import { Button } from "@/components/ui/button";
-import { CATEGORIES, MARKETS } from "@/lib/markets";
+import { enabledCategories } from "@/lib/categories";
+import { MARKETS } from "@/lib/markets";
 import { keywordStatus } from "@/lib/keyword-origin";
 import { useStore } from "@/lib/storage";
 import { cn } from "cn";
@@ -28,7 +29,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const { resolvedTheme, setTheme } = useTheme();
   const [open, setOpen] = useState(false);
   const markets = MARKETS.filter((item) => settings.markets.includes(item.id));
-  const categories = CATEGORIES.filter((item) => settings.categories.includes(item.id));
+  const categories = enabledCategories(settings);
   const measured = state.measured.filter((row) => keywordStatus(row) === "measured").length;
   const libraryCount = state.measured.length;
 
@@ -101,7 +102,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <div className="min-w-[140px] flex-1 md:max-w-[180px] md:flex-none">
               <FieldSelect
                 value={workspace.category}
-                onChange={(value) => setCategory(value as typeof workspace.category)}
+                onChange={(value) => setCategory(value)}
                 options={[{ value: "all", label: "全部类目" }, ...categories.map((item) => ({ value: item.id, label: item.name }))]}
               />
             </div>

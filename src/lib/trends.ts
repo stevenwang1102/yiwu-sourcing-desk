@@ -3,6 +3,12 @@ import { categoryName, marketName } from "./markets";
 import { scoreProduct } from "./scoring";
 import type { CategoryId, MarketId, Product } from "./types";
 
+export interface TrendScope {
+  categoryNames?: Partial<Record<CategoryId, string>>;
+  /** When set, 「全部类目」 only includes these category ids. */
+  enabled?: readonly string[];
+}
+
 export type TrendKind = "week" | "rising" | "seasonal" | "fresh";
 
 export interface TrendCard {
@@ -25,9 +31,10 @@ export function seasonOn(product: Product) {
   return product.seasons.some((season) => season !== "always" && ACTIVE.has(season));
 }
 
-function inScope(product: Product, market: MarketId, category: CategoryId | "all") {
+function inScope(product: Product, market: MarketId, category: string, enabled?: readonly string[]) {
   if (!product.markets.includes(market)) return false;
   if (category !== "all" && product.category !== category) return false;
+  if (category === "all" && enabled && !enabled.includes(product.category)) return false;
   return true;
 }
 
@@ -41,8 +48,8 @@ function cardPitch(product: Product, market: MarketId, reason: string) {
   ].join("\n");
 }
 
-export function trendBoard(market: MarketId, category: CategoryId | "all") {
-  const scoped = PRODUCTS.filter((product) => inScope(product, market, category));
+export function trendBoard(market: MarketId, category: string, scope?: TrendScope) {
+  const scoped = PRODUCTS.filter((product) => inScope(product, market, category, scope?.enabled));
   const rising: TrendCard[] = [];
   const seasonal: TrendCard[] = [];
   const fresh: TrendCard[] = [];
@@ -86,7 +93,7 @@ export function trendBoard(market: MarketId, category: CategoryId | "all") {
         kind: "fresh",
         product,
         title: "新品窗口，适合问要不要看样",
-        why: `${categoryName(product.category)}里把这款标成新品窗口：竞争示例难度${scored ? ` ${scored.signal.kd}` : "未知"}，但不代表前十已经空出来。`,
+        why: `${categoryName(product.category, scope?.categoryNames)}里把这款标成新品窗口：竞争示例难度${scored ? ` ${scored.signal.kd}` : "未知"}，但不代表前十已经空出来。`,
         who: product.buyers.join("、"),
         caution: product.unknowns[0] ?? "规格和认证都还是未知。",
         pitch: cardPitch(product, market, "这是新品窗口的主动开发，不是成熟爆款补货。"),

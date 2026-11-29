@@ -1,5 +1,11 @@
 export type CategoryId = "3c" | "wellness" | "home" | "kids" | "funny";
 
+/** A category the user added in Settings. It has no starter catalog. */
+export interface CustomCategory {
+  id: string;
+  name: string;
+}
+
 export type MarketId =
   | "US"
   | "UK"
@@ -91,7 +97,12 @@ export interface Settings {
   companyName: string;
   defaultMarket: MarketId;
   markets: MarketId[];
-  categories: CategoryId[];
+  /** Enabled category ids. Built-in ids plus any custom ids left on. At least one. */
+  categories: string[];
+  /** User-added categories. Empty catalog; no invented search metrics. */
+  customCategories: CustomCategory[];
+  /** Display names for built-in categories. The id and its catalog stay put. */
+  categoryNames: Partial<Record<CategoryId, string>>;
   currency: "USD" | "CNY";
   /** 1 美元兑人民币。假设汇率，不是牌价。 */
   fxUsdCny: number;
@@ -105,7 +116,8 @@ export interface Settings {
 
 export interface Workspace {
   market: MarketId;
-  category: CategoryId | "all";
+  /** "all", a built-in category id, or a custom category id. */
+  category: string;
   compareIds: string[];
   reportProductIds: string[];
   reportCaseId: string | null;
@@ -116,7 +128,8 @@ export interface Inquiry {
   title: string;
   customer: string;
   market: MarketId;
-  category: CategoryId | "all";
+  /** "all", a built-in category id, or a custom category id. */
+  category: string;
   requirements: string;
   priceMin: number | null;
   priceMax: number | null;

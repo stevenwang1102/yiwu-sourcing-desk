@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { PRODUCTS } from "@/lib/catalog";
 import { formatInt, gradeLabel, signedPct } from "@/lib/format";
-import { CATEGORIES, CATEGORY_MAP, MARKET_MAP, MARKETS } from "@/lib/markets";
+import { EMPTY_CATEGORY_COPY, categoryLabel, categoryRecords, enabledCategories } from "@/lib/categories";
+import { CATEGORIES, MARKET_MAP, MARKETS } from "@/lib/markets";
 import { BUDGET_FORMULA, INQUIRY_FORMULA, SCORE_FORMULA } from "@/lib/sources";
 import { difficultyBand, inquiryEstimate, median, scoreProduct, tradeFit, weightedIntent } from "@/lib/scoring";
 import { useStore } from "@/lib/storage";
@@ -41,7 +42,17 @@ export function Dashboard() {
   const searches = withScore.map((row) => row.scored!.signal.monthlySearches!).filter((item) => item != null);
   const intent = weightedIntent(scoped, workspace.market);
   const inquiry = searches.reduce((sum, item) => sum + (inquiryEstimate(item, settings) ?? 0), 0);
-  const categoryMeta = workspace.category === "all" ? null : CATEGORY_MAP[workspace.category];
+  const categoryRows = categoryRecords(settings);
+  const enabledRows = enabledCategories(settings);
+  const categoryMeta = workspace.category === "all" ? null : categoryRows.find((item) => item.id === workspace.category) ?? null;
+  const customScope = workspace.category === "all"
+    ? enabledRows.length > 0 && enabledRows.every((item) => !item.builtin)
+    : Boolean(categoryMeta && !categoryMeta.builtin);
+  const scopeText = workspace.category === "all"
+    ? enabledRows.length === CATEGORIES.length && enabledRows.every((item) => item.builtin)
+      ? "五个类目一起看"
+      : `已启用的 ${enabledRows.length} 个类目一起看`
+    : categoryLabel(settings, workspace.category);
 
   function header(key: SortKey, label: string) {
     return (
@@ -75,7 +86,7 @@ export function Dashboard() {
         <p className="text-xs tracking-[0.16em] text-muted-foreground uppercase">Dashboard</p>
         <h1 className="mt-1 text-2xl font-semibold tracking-tight">选品大盘</h1>
         <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
-          {MARKET_MAP[workspace.market].name}市场 · {workspace.category === "all" ? "五个类目一起看" : categoryMeta?.name}。这里回答「这个市场里，哪些货值得拿去跟买家谈」，不是「要不要建一个独立站」。
+          {MARKET_MAP[workspace.market].name}市场 · {scopeText}。这里回答「这个市场里，哪些货值得拿去跟买家谈」，不是「要不要建一个独立站」。
         </p>
       </div>
 
@@ -89,7 +100,14 @@ export function Dashboard() {
       <Card className="p-4">
         <SectionTitle kicker="Matrix" title="机会矩阵" action={<ProvBadge kind="sample" />} />
         <p className="mb-3 text-sm text-muted-foreground">坐标只在当前筛选里比较。右下偏中通常更好谈：有人在搜，难度还不是最高。单击气泡看摘要。</p>
-        <OpportunityMatrix products={scoped} market={workspace.market} onCompare={addCompare} compared={workspace.compareIds} />
+        <OpportunityMatrix
+          products={scoped}
+          market={workspace.market}
+          onCompare={addCompare}
+          compared={workspace.compareIds}
+          labels={Object.fromEntries(CATEGORIES.map((item) => [item.id, categoryLabel(settings, item.id)]))}
+          emptyNote={customScope ? EMPTY_CATEGORY_COPY : undefined}
+        />
       </Card>
 
       <Card className="p-4">
@@ -136,7 +154,7 @@ export function Dashboard() {
                   </td>
                   <td className="py-2 pr-2">
                     <Link href={`/products/${product.id}`} className="font-medium hover:underline">{product.nameZh}</Link>
-                    <div className="text-xs text-muted-foreground">{product.nameEn} · {CATEGORY_MAP[product.category].name}</div>
+                    <div className="text-xs text-muted-foreground">{product.nameEn} · {categoryLabel(settings, product.category)}</div>
                   </td>
                   <td className="py-2 pr-2">{scored?.signal.monthlySearches?.toLocaleString("zh-CN") ?? "未知"}</td>
                   <td className="py-2 pr-2">{scored?.signal.kd != null ? `${scored.signal.kd} ${difficultyBand(scored.signal.kd)}` : "未知"}</td>
@@ -154,7 +172,7 @@ export function Dashboard() {
             </tbody>
           </table>
         </div>
-        {!ranked.length ? <p className="pt-4 text-sm text-muted-foreground">当前类目已在设置里关闭，或目录里没有对应单品。</p> : null}
+        {!ranked.length ? <p className="pt-4 text-sm text-muted-foreground">{customScope ? EMPTY_CATEGORY_COPY : "当前类目已在设置里关闭，或目录里没有对应单品。"}</p> : null}
         <p className="mt-3 text-xs leading-5 text-muted-foreground">{SCORE_FORMULA} {gradeLabel("A")} / {gradeLabel("B")} / {gradeLabel("C")}。</p>
       </Card>
 
@@ -196,12 +214,16 @@ export function Dashboard() {
         </Card>
         <Card className="p-4">
           <SectionTitle kicker="Competition" title="竞争结构" action={<ProvBadge kind="sample" />} />
-          {categoryMeta ? <Compete share={categoryMeta.compete} note={categoryMeta.competeNote} /> : (
+          {categoryMeta?.compete ? <Compete share={categoryMeta.compete} note={categoryMeta.competeNote ?? ""} /> : categoryMeta ? (
+            <p className="text-sm leading-6 text-muted-foreground">{EMPTY_CATEGORY_COPY}</p>
+          ) : (
             <div className="space-y-3">
-              {CATEGORIES.filter((item) => settings.categories.includes(item.id)).map((item) => (
+              {enabledRows.map((item) => (
                 <div key={item.id}>
                   <p className="mb-1 text-sm font-medium">{item.name}</p>
-                  <Compete share={item.compete} note={item.competeNote} compact />
+                  {item.compete ? <Compete share={item.compete} note={item.competeNote ?? ""} compact /> : (
+                    <p className="text-xs leading-5 text-muted-foreground">没有示例竞争结构。搜索量和 CPC 保持未知。</p>
+                  )}
                 </div>
               ))}
             </div>

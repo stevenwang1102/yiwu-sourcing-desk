@@ -4,13 +4,24 @@ import { createContext, useContext, useMemo, useSyncExternalStore } from "react"
 import { clearAtpSession } from "./atp/session";
 import { clearDfsSession } from "./dfs/session";
 import { clearDfsSerpSession } from "./dfs/serp-session";
+import {
+  addCustomCategory,
+  normalizeCategoryNames,
+  normalizeCustomCategories,
+  normalizeEnabledCategories,
+  normalizeWorkspaceCategory,
+  removeCustomCategory,
+  renameCategory as renameStoredCategory,
+  setCategoryEnabled as setStoredCategoryEnabled,
+  type CategoryChange,
+} from "./categories";
+import { normalizeFxRate } from "./format";
 import { isKeywordOrigin, normalizeCustomers, normalizeMeasured, originLabel } from "./keyword-origin";
 import { recommendFor, toStored } from "./recommend";
 import { LEGACY_PRODUCT_NAME_ZH } from "./brand";
 import { DEFAULT_SETTINGS, mergeSavedMarkets } from "./markets";
 import type {
   AppState,
-  CategoryId,
   CheckState,
   Customer,
   Inquiry,
@@ -86,6 +97,9 @@ function mergeState(raw: unknown): AppState {
   const customers = normalizeCustomers(data.customers);
   const customerIds = new Set(customers.map((item) => item.id));
   const assignCustomerId = typeof data.assignCustomerId === "string" && customerIds.has(data.assignCustomerId) ? data.assignCustomerId : null;
+  const customCategories = normalizeCustomCategories(data.settings?.customCategories);
+  const categories = normalizeEnabledCategories(data.settings?.categories, customCategories);
+  const savedWorkspace = { ...base.workspace, ...(data.workspace ?? {}) };
   return {
     ...base,
     ...data,
@@ -95,8 +109,15 @@ function mergeState(raw: unknown): AppState {
       ...(data.settings ?? {}),
       markets: mergeSavedMarkets(data.settings?.markets),
       companyName: migrateCompanyName(data.settings?.companyName),
+      customCategories,
+      categoryNames: normalizeCategoryNames(data.settings?.categoryNames),
+      categories,
+      fxUsdCny: normalizeFxRate(data.settings?.fxUsdCny, DEFAULT_SETTINGS.fxUsdCny),
     },
-    workspace: { ...base.workspace, ...(data.workspace ?? {}) },
+    workspace: {
+      ...savedWorkspace,
+      category: normalizeWorkspaceCategory(savedWorkspace.category, categories),
+    },
     inquiries: data.inquiries ?? base.inquiries,
     cases: data.cases ?? base.cases,
     customers,
@@ -113,8 +134,12 @@ interface StoreValue {
   settings: Settings;
   workspace: Workspace;
   updateSettings: (patch: Partial<Settings>) => void;
+  addCategory: (name: string) => CategoryChange;
+  renameCategory: (id: string, name: string) => CategoryChange;
+  setCategoryEnabled: (id: string, on: boolean) => CategoryChange;
+  removeCategory: (id: string) => CategoryChange;
   setMarket: (market: MarketId) => void;
-  setCategory: (category: CategoryId | "all") => void;
+  setCategory: (category: string) => void;
   toggleCompare: (id: string) => void;
   clearCompare: () => void;
   setReportProducts: (ids: string[], caseId?: string | null) => void;
@@ -137,6 +162,25 @@ const StoreContext = createContext<Omit<StoreValue, "state" | "settings" | "work
 
 function uid(prefix: string) {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function applyCategory(
+  patch: (updater: (prev: AppState) => AppState) => void,
+  change: (settings: Settings) => CategoryChange,
+  clearWorkspaceCategory?: string,
+): CategoryChange {
+  let result: CategoryChange = { ok: false, message: "没有这个类目。" };
+  patch((prev) => {
+    result = change(prev.settings);
+    if (!result.ok) return prev;
+    const drop = Boolean(clearWorkspaceCategory) && prev.workspace.category === clearWorkspaceCategory;
+    return {
+      ...prev,
+      settings: result.settings,
+      workspace: drop ? { ...prev.workspace, category: "all" } : prev.workspace,
+    };
+  });
+  return result;
 }
 
 const SERVER_STATE = seedState();
@@ -191,8 +235,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const patch = (updater: (prev: AppState) => AppState) => persist(updater(getSnapshot()));
     return {
       updateSettings: (next) => patch((prev) => ({ ...prev, settings: { ...prev.settings, ...next } })),
+      addCategory: (name) => applyCategory(patch, (settings) => addCustomCategory(settings, name)),
+      renameCategory: (id, name) => applyCategory(patch, (settings) => renameStoredCategory(settings, id, name)),
+      setCategoryEnabled: (id, on) => applyCategory(patch, (settings) => setStoredCategoryEnabled(settings, id, on), on ? undefined : id),
+      removeCategory: (id) => applyCategory(patch, (settings) => removeCustomCategory(settings, id), id),
       setMarket: (market) => patch((prev) => ({ ...prev, workspace: { ...prev.workspace, market } })),
-      setCategory: (category) => patch((prev) => ({ ...prev, workspace: { ...prev.workspace, category } })),
+      setCategory: (category) =>
+        patch((prev) => {
+          if (category !== "all" && !prev.settings.categories.includes(category)) return prev;
+          return { ...prev, workspace: { ...prev.workspace, category } };
+        }),
       toggleCompare: (id) =>
         patch((prev) => {
           const has = prev.workspace.compareIds.includes(id);
@@ -220,7 +272,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           createdAt: new Date().toISOString(),
           sampleCase: false,
         };
-        const results = toStored(recommendFor(inquiry));
+        const results = toStored(recommendFor(inquiry, getSnapshot().settings.categoryNames));
         const saved: SavedCase = {
           id: uid("case"),
           createdAt: new Date().toISOString(),

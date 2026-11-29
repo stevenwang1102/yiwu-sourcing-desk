@@ -8,7 +8,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { PRODUCTS, getProduct } from "@/lib/catalog";
 import { gradeLabel, signedPct } from "@/lib/format";
 import { INTENT_MAP, INTENTS, keywordRows, sampleSerp, serpVerdict } from "@/lib/keywords";
-import { CATEGORY_MAP, MARKET_MAP } from "@/lib/markets";
+import { EMPTY_CATEGORY_COPY, categoryLabel, isBuiltinCategory } from "@/lib/categories";
+import { MARKET_MAP } from "@/lib/markets";
 import { assignCustomerPhrase } from "@/lib/keyword-origin";
 import { normalizeKeyword, parseKeywordPaste } from "@/lib/parse-metrics";
 import { difficultyBand, inquiryEstimate, scoreProduct } from "@/lib/scoring";
@@ -77,7 +78,7 @@ export function ProductScreen() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-xs text-muted-foreground">{CATEGORY_MAP[product.category].name} · {MARKET_MAP[workspace.market].name}</p>
+          <p className="text-xs text-muted-foreground">{categoryLabel(settings, product.category)} · {MARKET_MAP[workspace.market].name}</p>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight">{product.nameZh}</h1>
           <p className="text-sm text-muted-foreground">{product.nameEn}</p>
           <p className="mt-2 max-w-3xl text-sm leading-6">{product.summary}</p>
@@ -336,6 +337,8 @@ function Bar({ label, value, weight }: { label: string; value: number; weight: s
 export function CatalogScreen() {
   const { settings, workspace, toggleCompare } = useStore();
   const list = PRODUCTS.filter((product) => settings.categories.includes(product.category)).filter((product) => workspace.category === "all" || product.category === workspace.category);
+  const customScope = workspace.category !== "all" && !isBuiltinCategory(workspace.category)
+    || (workspace.category === "all" && settings.categories.length > 0 && settings.categories.every((id) => !isBuiltinCategory(id)));
   return (
     <div className="space-y-4">
       <div>
@@ -349,7 +352,7 @@ export function CatalogScreen() {
             <Card key={product.id} className="p-4">
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <p className="text-xs text-muted-foreground">{CATEGORY_MAP[product.category].name}</p>
+                  <p className="text-xs text-muted-foreground">{categoryLabel(settings, product.category)}</p>
                   <Link href={`/products/${product.id}`} className="text-lg font-semibold hover:underline">{product.nameZh}</Link>
                   <p className="text-sm text-muted-foreground">{product.nameEn}</p>
                 </div>
@@ -364,6 +367,7 @@ export function CatalogScreen() {
           );
         })}
       </div>
+      {!list.length ? <p className="text-sm text-muted-foreground">{customScope ? EMPTY_CATEGORY_COPY : "当前类目已在设置里关闭，或目录里没有对应单品。"}</p> : null}
     </div>
   );
 }
