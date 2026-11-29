@@ -2,6 +2,7 @@
 
 import { AtpPanel } from "@/components/atp-panel";
 import { DfsPanel } from "@/components/dfs-panel";
+import { SerpPanel } from "@/components/serp-panel";
 import { KeywordLibrary } from "@/components/keyword-library";
 import { ProvBadge, SectionTitle } from "@/components/bits";
 import { Button } from "@/components/ui/button";
@@ -68,7 +69,7 @@ export function DataScreen() {
         <p className="text-xs tracking-[0.16em] text-muted-foreground uppercase">Data desk</p>
         <h1 className="mt-1 text-2xl font-semibold tracking-tight">数据工位</h1>
         <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
-          关键词库是这张实测词表，可以按客户和来源筛选。下面用 AnswerThePublic 查疑问句，或用 DataForSEO 查搜索量、建议词、相关词和趋势热度，也可以把关键字规划师、Trends 或当次搜索结果贴进来。写入时来源自动带上对应工具，客户用词库里的「新写入归到」。只有查到或贴上来的数字才标实测，空着的保持未知，返回 0 仍显示 0。目录里原来的数字继续标示例。打开页面不会创建检索，也不会扣关键字查询费。
+          关键词库是这张实测词表，可以按客户和来源筛选。下面用 AnswerThePublic 查疑问句，用 DataForSEO 查搜索量、建议词、相关词和趋势热度，或手动获取当次 Google 搜索结果。也可以把关键字规划师、Trends 或当次搜索结果贴进来。写入时来源自动带上对应工具，客户用词库里的「新写入归到」。只有查到或贴上来的才标实测，空着的保持未知，返回 0 仍显示 0。目录里原来的数字继续标示例。打开页面不会创建检索，也不会扣关键字或搜索结果的查询费。
         </p>
       </div>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -80,6 +81,7 @@ export function DataScreen() {
       <KeywordLibrary />
       <AtpPanel key={`${initialKeyword}:${initialMarket}`} initialKeyword={initialKeyword} initialMarket={initialMarket} />
       <DfsPanel key={`dfs:${initialKeyword}:${initialMarket}`} initialKeyword={initialKeyword} initialMarket={initialMarket} />
+      <SerpPanel key={`serp:${initialKeyword}:${initialMarket}`} initialKeyword={initialKeyword} initialMarket={initialMarket} />
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="p-4">
           <SectionTitle title="粘贴关键字或趋势" />
@@ -98,16 +100,16 @@ export function DataScreen() {
           <Input className="mb-2" value={serpKeyword} placeholder="这批结果对应的检索词，例如 wholesale silicone utensils" onChange={(event) => setSerpKeyword(event.target.value)} />
           <Textarea rows={6} value={serpText} onChange={(event) => setSerpText(event.target.value)} placeholder={"排名\t标题\t链接\t类型"} />
           <Button className="mt-2" onClick={pasteSerp}>写入观察</Button>
-          <p className="mt-2 text-xs leading-5 text-muted-foreground">没看到广告就留空。不要为了凑十行去编。</p>
+          <p className="mt-2 text-xs leading-5 text-muted-foreground">上面的获取会按次扣费。你也可以把当次看到的结果贴在这里。没看到广告就留空。不要为了凑十行去编。</p>
         </Card>
       </div>
       {state.serp.length ? (
         <Card className="p-4">
           <SectionTitle title={`SERP 观察 ${state.serp.length} 行`} />
           <ul className="space-y-1 text-sm">
-              {state.serp.slice(0, 12).map((row) => (
+              {state.serp.slice(0, 40).map((row) => (
                 <li key={row.id} className="flex items-center justify-between gap-2">
-                  <span>{row.keyword} · {row.position}. {row.title}</span>
+                  <span>{row.keyword} · {row.position}. {row.title || "未知"}{row.domain ? ` · ${row.domain}` : ""} · {row.type} · {row.source}</span>
                   <Button size="sm" variant="ghost" onClick={() => removeSerp(row.id)}>移除</Button>
                 </li>
               ))}

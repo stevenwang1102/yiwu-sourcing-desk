@@ -1,4 +1,5 @@
 export const DFS_SESSION_KEY = "yixuan.dfs.session";
+export const DFS_SERP_SESSION_KEY = "yixuan.dfs.serp";
 
 /**
  * Google Ads geotarget criterion IDs for countries (Target Type Country, Status Active).
@@ -80,6 +81,37 @@ export const TRENDS_TOP_CAP = 20;
 export const TRENDS_RISING_CAP = 10;
 export const SERVER_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 export const BROWSER_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+
+/** Live regular Google SERP. Depth 10 is one billed page; do not raise it. */
+export const SERP_ENDPOINT = "/v3/serp/google/organic/live/regular";
+export const SERP_DEVICE = "desktop" as const;
+export const SERP_DEPTH = 10;
+export const SERP_ORGANIC_CAP = 10;
+export const SERP_PAID_CAP = 30;
+export const SERP_FEATURED_CAP = 5;
+export const SERP_EXTRA_CAP = 10;
+
+/** Labels for SERP item types we do not turn into organic or ad rows. Unknown types stay as the API string. */
+export const SERP_TYPE_LABELS: Record<string, string> = {
+  people_also_ask: "大家还问",
+  related_searches: "相关搜索",
+  people_also_search: "大家还在搜",
+  images: "图片",
+  video: "视频",
+  short_videos: "短视频",
+  shopping: "购物",
+  popular_products: "热门商品",
+  local_pack: "本地结果",
+  knowledge_graph: "知识面板",
+  top_stories: "头条",
+  ai_overview: "AI 概览",
+  answer_box: "回答框",
+  discussions_and_forums: "讨论",
+};
+
+export function serpTypeLabel(type: string) {
+  return SERP_TYPE_LABELS[type] ?? type;
+}
 
 const MODE_PRICE_PATHS: Record<DfsMode, string[]> = {
   volume: ["keywords_data", "google_ads", "search_volume", "live"],

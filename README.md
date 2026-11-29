@@ -32,7 +32,7 @@ npm start
 
 AnswerThePublic 和 DataForSEO 都是可选的。令牌和密码只放在服务器环境变量里，不要加 `NEXT_PUBLIC_` 前缀，也不要写进仓库。没配时，义乌洲凯选品台照常打开，数据工位会提示尚未配置。
 
-DataForSEO 用 `DATAFORSEO_LOGIN` 和 `DATAFORSEO_PASSWORD`（API 登录名和 API 密码）。两个都要有。打开数据工位时，如果已经配置，只会请求不计费的账户接口看余额和价目，不会创建关键字任务。
+DataForSEO 用 `DATAFORSEO_LOGIN` 和 `DATAFORSEO_PASSWORD`（API 登录名和 API 密码）。两个都要有。打开数据工位时，如果已经配置，只会请求不计费的账户接口看余额和价目，不会创建关键字任务，也不会发起搜索结果查询。
 
 ## 部署到 Vercel
 
@@ -44,7 +44,7 @@ DataForSEO 用 `DATAFORSEO_LOGIN` 和 `DATAFORSEO_PASSWORD`（API 登录名和 A
 2. Framework Preset 选 **Next.js**。Install Command 用 `npm install`，Build Command 用 `npm run build`。不要改 Output Directory，也不要加自定义 Start Command。
 3. 需要在线检索时再填写上面的环境变量，然后 Deploy。不要把密码写进仓库。
 
-部署完成后，打开 Vercel 给出的地址即可。示例目录会直接出现。检索要到数据工位里手动点「开始检索」。打开页面不会创建 AnswerThePublic 检索，也不会向 DataForSEO 发关键字任务。
+部署完成后，打开 Vercel 给出的地址即可。示例目录会直接出现。检索要到数据工位里手动点「开始检索」。打开页面不会创建 AnswerThePublic 检索，也不会向 DataForSEO 发关键字任务或搜索结果查询。
 
 ## 业务员怎么用
 
@@ -61,7 +61,7 @@ DataForSEO 用 `DATAFORSEO_LOGIN` 和 `DATAFORSEO_PASSWORD`（API 登录名和 A
 | 标记 | 含义 |
 | --- | --- |
 | 示例 | 预置目录或内部示例口径，不是工具导出 |
-| 实测 | 数据工位粘贴的关键字规划师、Google Trends、当次搜索，或 AnswerThePublic、DataForSEO 返回并写入词表的结果。来源会写明 |
+| 实测 | 数据工位粘贴的关键字规划师、Google Trends、当次搜索，或 AnswerThePublic、DataForSEO 返回并写入的结果，包括手动获取的当次搜索结果。来源会写明 |
 | 未知 | 还没贴、或这个市场不在主推清单里，不用 0 冒充 |
 | 假设 | 询盘粗算和汇率。默认是「月搜索量 × 8% 点击份额 × 2% 询盘率」，公式写在页面上，比率在设置里改 |
 | 需核实 | 认证、税号、宣称。勾选只表示你问过工厂，不是系统确认已获证 |
@@ -82,10 +82,12 @@ Google Trends 的数字会记成相对热度，不会被写成月搜索量。关
 
 **DataForSEO。** 在同一个数据工位里选一种查询：搜索量、关键词建议、相关关键词或趋势热度。默认是搜索量，一次只打这一个实时接口。中东要选阿联酋或沙特。点「开始检索」才会查词。本浏览器 24 小时内的相同查询会直接复用；服务器进程里如果还留着最近 6 小时的相同结果，也会复用，并在页面上写明，不再次扣费。返回的月搜索、CPC、出价和热度标为实测，来源写 DataForSEO。接口没给的格子保持未知，不会补 0。趋势热度不是月搜索量。再点「写入当前列表到实测词表」，单品页才能用这些词盖住示例。
 
+**搜索结果。** 同一组 DataForSEO 登录名，在数据工位的「Google 搜索结果」里填一个词，选市场和语言，再点「开始检索」。这一次才向 Google 桌面搜索要深度 10 的实时结果，按次扣费。地区和语言与搜索量查询相同。打开页面、查看账户或打开占位地址都不会发起这次查询。返回的自然结果和广告标为实测，来源写 DataForSEO；这是查询当下、所选市场的一次观察，不是长期排名。不足 10 条就留空，标未知。这次没有广告，只说明当次返回是空的，不能写成这个词没有人投放。相同条件在本浏览器 24 小时或服务器进程 6 小时内会复用，并写明不再次扣费。点「写入当次观察到搜索记录」之后，单品页才能看到这些行。不想查询时，仍可把当次看到的标题和链接贴进去。
+
 **关键词库。** 数据工位上方是同一张实测词表。可以按客户和来源筛选，也可以改每一行的客户和来源。客户只存一个名字，用来把词归到海外买家，不是客户管理系统。来源只有工作台真正会写入的几项：AnswerThePublic、DataForSEO、关键字规划师、Google Trends、手动录入、自定义。从检索结果点「写入当前列表到实测词表」，或把规划师、Trends 表贴进来时，来源自动写成对应工具；客户用词库里的「新写入归到」。手动录入只保存词，搜索量、CPC 和热度保持未知。接口或粘贴表返回 0 就显示 0。
 
 **粘贴。** 把关键字规划师或 Trends 的表贴进去，列名认中英文表头。对得上英文品名的词会挂到单品上。
 
-`/api/stubs/keyword-metrics` 和 `/api/stubs/serp` 仍只返回「未外呼、不扣费」。真正的 DataForSEO 查询在 `/api/dataforseo/lookup`，而且只接受数据工位提交的那一次。示例见 `.env.example`。
+`/api/stubs/keyword-metrics` 和 `/api/stubs/serp` 仍只返回「未外呼、不扣费」。`/api/stubs/serp` 在登录名和密码都已配置时会标明搜索结果可以手动获取，但自己不会去查。真正的关键字查询在 `/api/dataforseo/lookup`，搜索结果在 `/api/dataforseo/serp`。两个都只接受数据工位提交的那一次。示例见 `.env.example`。
 
 界面截图在 `docs/screenshots/`：大盘、按需推荐、行情、单品、报告，以及深色和窄屏。这些图是改成「义乌洲凯选品台」之前拍的，侧栏上还是旧的产品名。

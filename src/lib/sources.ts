@@ -31,9 +31,9 @@ export const DATA_SOURCES = [
   },
   {
     question: "这个词前十是谁、有没有广告",
-    tool: "目标国手工搜索，或日后 DataForSEO 一类 SERP",
-    gives: "当次看到的自然结果和广告",
-    not: "不凑齐十条；没看到广告，不等于该公司不投流",
+    tool: "数据工位的 DataForSEO 搜索结果，或自己粘贴的当次搜索",
+    gives: "查询当下、所选市场的桌面自然结果和广告",
+    not: "不是长期排名。不凑齐十条；这次没有广告，不等于这个词没有人投放",
   },
   {
     question: "这个品进口有多大",

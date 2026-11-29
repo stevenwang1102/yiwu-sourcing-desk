@@ -1,7 +1,7 @@
 import "server-only";
 
 import { connection } from "next/server";
-import { executeAccount, executeLookup } from "./service";
+import { executeAccount, executeLookup, executeSerp } from "./service";
 
 async function credentials() {
   await connection();
@@ -17,4 +17,8 @@ export async function getAccount() {
 
 export async function runLookup(raw: unknown) {
   return executeLookup(raw, await credentials());
+}
+
+export async function runSerp(raw: unknown) {
+  return executeSerp(raw, await credentials());
 }

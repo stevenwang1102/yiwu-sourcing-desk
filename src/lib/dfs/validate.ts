@@ -1,6 +1,8 @@
 import {
   DFS_LANGUAGES,
   DFS_MODES,
+  SERP_DEPTH,
+  SERP_DEVICE,
   VOLUME_KEYWORD_CAP,
   languageLabel,
   marketById,
@@ -12,6 +14,36 @@ import {
 const LANGUAGE_IDS = new Set<string>(DFS_LANGUAGES.map((item) => item.id));
 const MODE_IDS = new Set<string>(DFS_MODES.map((item) => item.id));
 const KEYWORD_PATTERN = /^[\p{L}\p{M}\p{N}\s'.&/\-]+$/u;
+const SERP_OPERATORS = [
+  "allinanchor:",
+  "allintext:",
+  "allintitle:",
+  "allinurl:",
+  "cache:",
+  "define:",
+  "filetype:",
+  "id:",
+  "inanchor:",
+  "info:",
+  "intext:",
+  "intitle:",
+  "inurl:",
+  "link:",
+  "site:",
+];
+
+export interface ParsedSerp {
+  marketId: string;
+  locationCode: number;
+  locationLabel: string;
+  languageCode: DfsLanguageCode;
+  languageLabel: string;
+  keyword: string;
+  refresh: boolean;
+  cacheKey: string;
+  device: typeof SERP_DEVICE;
+  depth: typeof SERP_DEPTH;
+}
 
 export interface ParsedLookup {
   mode: DfsMode;
@@ -112,6 +144,66 @@ export function parseLookupInput(raw: unknown): { ok: true; value: ParsedLookup 
       keywords,
       refresh: body.refresh === true,
       cacheKey: lookupKey(mode, market.locationCode, languageCode, keywords),
+    },
+  };
+}
+
+function serpKeywordError(keyword: string) {
+  const operator = SERP_OPERATORS.find((item) => keyword.toLowerCase().includes(item));
+  if (operator) {
+    return `「${keyword}」里有搜索运算符（${operator}）。这种写法会把这一次的费用乘上去，所以没有向 DataForSEO 发请求。请改成普通关键词。`;
+  }
+  if (keyword.length < 2) return `「${keyword}」太短。关键词至少 2 个字符。这次没有向 DataForSEO 发请求。`;
+  if (keyword.length > 200) return "关键词超过 200 个字符。请缩短后再查。这次没有向 DataForSEO 发请求。";
+  const words = keyword.split(" ").filter(Boolean);
+  if (words.length > 10) return `「${keyword}」超过 10 个词。请改短后再查。这次没有向 DataForSEO 发请求。`;
+  if (!KEYWORD_PATTERN.test(keyword)) {
+    return `「${keyword}」里有不便提交的符号。请只保留文字、数字、空格、连字符和撇号。这次没有向 DataForSEO 发请求。`;
+  }
+  return null;
+}
+
+export function serpCacheKey(locationCode: number, languageCode: string, keyword: string) {
+  return ["serp", String(locationCode), languageCode, keyword.toLowerCase(), SERP_DEVICE, String(SERP_DEPTH)].join("|");
+}
+
+/** One keyword, one market. Device and depth are fixed here so a request cannot ask for a more expensive SERP. */
+export function parseSerpInput(raw: unknown): { ok: true; value: ParsedSerp } | { ok: false; message: string } {
+  const body = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
+  const marketId = typeof body.marketId === "string" ? body.marketId.trim() : "";
+  const market = marketById(marketId);
+  if (!market) {
+    return { ok: false, message: "市场不在义乌洲凯选品台已映射的范围内。中东要选阿联酋或沙特，没有单独的「中东」地区。这次没有向 DataForSEO 发请求。" };
+  }
+
+  const languageCode = typeof body.languageCode === "string" ? body.languageCode.trim().toLowerCase() : "";
+  if (!LANGUAGE_IDS.has(languageCode)) {
+    return { ok: false, message: "语言不在义乌洲凯选品台已映射的范围内。请改用数据工位里列出的语言。这次没有向 DataForSEO 发请求。" };
+  }
+
+  const text = typeof body.text === "string" ? body.text : "";
+  if (text.length > 4000) return { ok: false, message: "关键词太长。请缩短后再查。这次没有向 DataForSEO 发请求。" };
+  const pieces = splitKeywordText(text);
+  if (!pieces.length) return { ok: false, message: "请先填写关键词。这次没有向 DataForSEO 发请求。" };
+  if (pieces.length !== 1) return { ok: false, message: "搜索结果一次只查一个词。请只留一个关键词。这次没有向 DataForSEO 发请求。" };
+
+  const keyword = pieces[0];
+  const error = serpKeywordError(keyword);
+  if (error) return { ok: false, message: error };
+
+  return {
+    ok: true,
+    value: {
+      marketId: market.id,
+      locationCode: market.locationCode,
+      locationLabel: market.locationLabel,
+      languageCode: languageCode as DfsLanguageCode,
+      languageLabel: languageLabel(languageCode),
+      keyword,
+      refresh: body.refresh === true,
+      cacheKey: serpCacheKey(market.locationCode, languageCode, keyword),
+      device: SERP_DEVICE,
+      depth: SERP_DEPTH,
     },
   };
 }

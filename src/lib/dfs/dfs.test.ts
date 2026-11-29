@@ -3,9 +3,12 @@ import test from "node:test";
 import { clearLookupCache } from "./cache";
 import { DFS_MARKETS, presetForDesk } from "./constants";
 import { explainDfsFailure } from "./messages";
-import { normalizeByMode, normalizeTrends, parseAccount } from "./normalize";
-import { executeAccount, executeLookup } from "./service";
-import { hasCredentials, parseLookupInput } from "./validate";
+import { normalizeByMode, normalizeSerp, normalizeTrends, parseAccount } from "./normalize";
+import { observationsFromSerp } from "./serp-save";
+import { serpStubPayload, serpStubRejected } from "./serp-stub";
+import { executeAccount, executeLookup, executeSerp } from "./service";
+import type { DfsSerpResponse } from "./types";
+import { hasCredentials, parseLookupInput, parseSerpInput } from "./validate";
 
 const LOGIN = "desk-test-login";
 const PASSWORD = "desk-test-password";
@@ -374,12 +377,266 @@ test("account status is the free user endpoint and does not create a keyword tas
   assert.equal(account.body.ok, true);
   if (account.body.ok) {
     assert.equal(account.body.keywordTask, false);
+    assert.equal(account.body.serpTask, false);
+    assert.equal(account.body.serp.available, true);
+    assert.equal(account.body.serp.device, "desktop");
+    assert.equal(account.body.serp.depth, 10);
     assert.equal(account.body.balance, 0);
     assert.match(account.body.note, /没有创建关键字任务/);
+    assert.match(account.body.note, /没有发起搜索结果查询/);
   }
   assert.deepEqual(calls, ["https://api.dataforseo.com/v3/appendix/user_data"]);
   assert.equal(JSON.stringify(account.body).includes(LOGIN), false);
   assert.equal(JSON.stringify(account.body).includes(PASSWORD), false);
+});
+
+test("serp price reads the live regular tier and ignores the advanced tier", () => {
+  const parsed = parseAccount({
+    status_code: 20000,
+    tasks: [{
+      status_code: 20000,
+      result: [{
+        money: { balance: 3 },
+        price: {
+          serp: {
+            google: {
+              organic: {
+                live: {
+                  regular: { priority_normal: { cost_type: "per_request", cost: 0.002 } },
+                  advanced: { priority_normal: { cost: 0.004 } },
+                },
+              },
+            },
+          },
+        },
+      }],
+    }],
+  });
+  assert.equal(parsed?.serpPrice?.cost, 0.002);
+  assert.equal(parsed?.serpPrice?.costType, "per_request");
+  assert.equal(JSON.stringify(parsed).includes("0.004"), false);
+});
+
+test("serp input uses the same market codes and refuses a more expensive query", () => {
+  for (const market of DFS_MARKETS) {
+    const parsed = parseSerpInput({ marketId: market.id, languageCode: market.languageCode, text: "silicone utensil" });
+    assert.equal(parsed.ok, true);
+    if (!parsed.ok) continue;
+    assert.equal(parsed.value.locationCode, market.locationCode);
+    assert.equal(parsed.value.languageCode, market.languageCode);
+    assert.equal(parsed.value.device, "desktop");
+    assert.equal(parsed.value.depth, 10);
+  }
+  const middleEast = parseSerpInput({ marketId: "ME", languageCode: "en", text: "cup" });
+  assert.equal(middleEast.ok, false);
+  if (!middleEast.ok) assert.match(middleEast.message, /阿联酋/);
+  const korea = parseSerpInput({ marketId: "KR", languageCode: "ko", text: "무선 이어폰" });
+  assert.equal(korea.ok, true);
+  if (korea.ok) assert.equal(korea.value.locationCode, 2410);
+  const saudi = parseSerpInput({ marketId: "SA", languageCode: "ar", text: "cup" });
+  assert.equal(saudi.ok, true);
+  if (saudi.ok) assert.equal(saudi.value.locationCode, 2682);
+  assert.match((parseSerpInput({ marketId: "US", languageCode: "en", text: "cup, mug" }) as { message: string }).message, /一个/);
+  assert.match((parseSerpInput({ marketId: "US", languageCode: "en", text: "site:amazon.com cups" }) as { message: string }).message, /运算符/);
+  assert.equal(parseSerpInput({ marketId: "US", languageCode: "en", text: "cup", depth: 100, device: "mobile" }).ok, true);
+});
+
+test("serp rows keep only what the API returned", () => {
+  const normalized = normalizeSerp([{
+    keyword: "cup",
+    location_code: 2826,
+    language_code: "en",
+    check_url: "https://www.google.com/search?q=cup",
+    datetime: "2026-11-29 02:00:00 +00:00",
+    se_results_count: 1000,
+    item_types: ["organic", "people_also_ask", "paid"],
+    items: [
+      { type: "organic", rank_group: 1, rank_absolute: 1, title: "Cup One", url: "https://one.example/cup", domain: "one.example", description: "A cup" },
+      { type: "organic", rank_group: 3, rank_absolute: 4, title: "Cup Three", url: "https://three.example/cup", domain: "three.example" },
+      { type: "organic", rank_group: 2, title: null, url: null, domain: null },
+      { type: "organic", rank_group: null, title: "No rank", url: "https://norank.example/" },
+      { type: "organic", rank_group: 15, title: "Later", url: "https://later.example/" },
+      { type: "paid", rank_group: 1, title: "Buy cups", url: "https://ads.example/cup", domain: null },
+      { type: "people_also_ask", title: "What is a cup?", url: "https://should-not-appear.example/" },
+      { type: "featured_snippet", rank_group: 1, title: "Cup snippet", url: "https://snippet.example/", domain: "snippet.example" },
+      { type: "organic", rank_group: 1, title: "Duplicate rank", url: "https://dup.example/" },
+    ],
+  }]);
+  assert.equal(normalized.organicSlots.length, 10);
+  assert.equal(normalized.organicSlots[0]?.title, "Cup One");
+  assert.equal(normalized.organicSlots[1], null);
+  assert.equal(normalized.organicSlots[2]?.title, "Cup Three");
+  assert.equal(normalized.organicSlots.slice(3).every((item) => item == null), true);
+  assert.equal(normalized.paid.length, 1);
+  assert.equal(normalized.paid[0]?.domain, null);
+  assert.equal(normalized.paid[0]?.title, "Buy cups");
+  assert.equal(normalized.featured[0]?.title, "Cup snippet");
+  assert.equal(normalized.featured.some((item) => normalized.organicSlots.includes(item)), false);
+  assert.equal(normalized.unrankedOrganic[0]?.title, "No rank");
+  assert.equal(normalized.unrankedOrganic[0]?.position, null);
+  assert.equal(normalized.extraOrganic.some((item) => item.title === "Duplicate rank"), true);
+  assert.equal(normalized.extraOrganic.some((item) => item.title === "Later" && item.position === 15), true);
+  assert.equal(normalized.ignoredTypes.includes("people_also_ask"), true);
+  assert.equal(JSON.stringify(normalized).includes("should-not-appear"), false);
+  assert.equal(normalized.seResultsCount, 1000);
+  assert.equal(normalized.checkUrl, "https://www.google.com/search?q=cup");
+  assert.equal(normalized.returnedLocationCode, 2826);
+
+  const none = normalizeSerp([{ items: [], item_types: ["organic"] }]);
+  assert.equal(none.paid.length, 0);
+  assert.equal(none.organicSlots.every((item) => item == null), true);
+  assert.equal(none.seResultsCount, null);
+});
+
+test("saved serp observations do not invent titles, ranks, or advertisers", () => {
+  const normalized = normalizeSerp([{
+    items: [
+      { type: "organic", rank_group: 1, title: "Cup", url: "https://one.example/", domain: "one.example" },
+      { type: "paid", rank_group: 1, title: "Buy", url: "https://ads.example/", domain: null },
+      { type: "organic", title: "Unranked", url: "https://norank.example/" },
+    ],
+  }]);
+  const response: DfsSerpResponse = {
+    ok: true,
+    keyword: "cup",
+    marketId: "UK",
+    locationCode: 2826,
+    locationLabel: "英国",
+    languageCode: "en",
+    languageLabel: "英语",
+    device: "desktop",
+    depth: 10,
+    ...normalized,
+    reused: false,
+    reuseNote: null,
+    cost: 0.002,
+    charged: true,
+    message: "",
+    fetchedAt: "2026-11-29T00:00:00.000Z",
+    cacheKey: "test",
+  };
+  const rows = observationsFromSerp(response);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0]?.title, "Cup");
+  assert.equal(rows[0]?.type, "自然结果");
+  assert.equal(rows[1]?.title, "Buy");
+  assert.equal(rows[1]?.domain, null);
+  assert.equal(rows[1]?.type, "广告");
+  assert.equal(rows.some((row) => row.title === "Unranked"), false);
+  assert.equal(rows.some((row) => row.title === "ads.example"), false);
+  assert.equal(JSON.stringify(rows).includes("未知广告主"), false);
+});
+
+test("a serp lookup is one live regular call and does not invent ads", async () => {
+  clearLookupCache();
+  const calls: { url: string; body: unknown }[] = [];
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const url = String(input);
+    const raw = typeof init?.body === "string" ? JSON.parse(init.body) as unknown : null;
+    calls.push({ url, body: raw });
+    const authorization = new Headers(init?.headers).get("authorization") ?? "";
+    assert.equal(Buffer.from(authorization.slice(6), "base64").toString("utf8"), `${LOGIN}:${PASSWORD}`);
+    return Response.json(envelope([{
+      keyword: "cup",
+      location_code: 2410,
+      language_code: "ko",
+      datetime: "2026-11-29 03:00:00 +00:00",
+      se_results_count: 12,
+      item_types: ["organic"],
+      items: [
+        { type: "organic", rank_group: 1, title: "컵", url: "https://example.kr/cup", domain: "example.kr" },
+      ],
+    }], 0.002));
+  };
+  const options = { login: LOGIN, password: PASSWORD, fetchImpl, now: () => Date.parse("2026-11-29T03:00:00.000Z") };
+  const first = await executeSerp({ marketId: "KR", languageCode: "ko", text: "컵세트", depth: 100, device: "mobile" }, options);
+  assert.equal(first.body.ok, true);
+  if (!first.body.ok) return;
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].url, /\/v3\/serp\/google\/organic\/live\/regular$/);
+  const task = (calls[0].body as Array<Record<string, unknown>>)[0];
+  assert.equal(Array.isArray(calls[0].body) && calls[0].body.length, 1);
+  assert.equal(task.keyword, "컵세트");
+  assert.equal(task.location_code, 2410);
+  assert.equal(task.language_code, "ko");
+  assert.equal(task.device, "desktop");
+  assert.equal(task.depth, 10);
+  assert.equal("calculate_rectangles" in task, false);
+  assert.equal("people_also_ask_click_depth" in task, false);
+  assert.equal("max_crawl_pages" in task, false);
+  assert.equal(first.body.organicSlots[0]?.title, "컵");
+  assert.equal(first.body.organicSlots.filter((item) => item != null).length, 1);
+  assert.equal(first.body.organicSlots[1], null);
+  assert.deepEqual(first.body.paid, []);
+  assert.match(first.body.message, /不能当成这个词没有人投放/);
+  assert.match(first.body.message, /不是长期排名/);
+  assert.match(first.body.message, /实测/);
+  assert.equal(first.body.charged, true);
+  assert.equal(first.body.cost, 0.002);
+  assert.equal(first.body.device, "desktop");
+  assert.equal(first.body.depth, 10);
+  assert.equal(JSON.stringify(first.body).includes(PASSWORD), false);
+  assert.equal(JSON.stringify(first.body).includes(LOGIN), false);
+
+  const second = await executeSerp({ marketId: "KR", languageCode: "ko", text: "컵세트" }, options);
+  assert.equal(calls.length, 1);
+  assert.equal(second.body.ok && second.body.reused, true);
+  assert.equal(second.body.ok && second.body.charged, false);
+  assert.match(second.body.ok ? second.body.message : "", /没有再扣/);
+
+  const third = await executeSerp({ marketId: "KR", languageCode: "ko", text: "컵세트", refresh: true }, options);
+  assert.equal(calls.length, 2);
+  assert.equal(third.body.ok && third.body.reused, false);
+});
+
+test("serp does not call DataForSEO for missing credentials, bad markets, or operators", async () => {
+  clearLookupCache();
+  let called = 0;
+  const fetchImpl: typeof fetch = async () => {
+    called += 1;
+    return Response.json(envelope([]));
+  };
+  const missing = await executeSerp({ marketId: "US", languageCode: "en", text: "cup" }, { login: LOGIN, password: null, fetchImpl });
+  assert.equal(missing.body.ok, false);
+  if (!missing.body.ok) assert.match(missing.body.message, /DATAFORSEO_LOGIN/);
+  const invalid = await executeSerp({ marketId: "ME", languageCode: "en", text: "cup" }, { login: LOGIN, password: PASSWORD, fetchImpl });
+  assert.equal(invalid.status, 400);
+  const operator = await executeSerp({ marketId: "UK", languageCode: "en", text: "site:example.com" }, { login: LOGIN, password: PASSWORD, fetchImpl });
+  assert.equal(operator.status, 400);
+  assert.equal(called, 0);
+  assert.equal("rows" in missing.body, false);
+  assert.equal("organicSlots" in missing.body, false);
+});
+
+test("serp auth failure does not invent organic or ad rows", async () => {
+  clearLookupCache();
+  const fetchImpl: typeof fetch = async () => Response.json({ status_code: 40100, status_message: "Unauthorized." }, { status: 401 });
+  const result = await executeSerp({ marketId: "US", languageCode: "en", text: "cup" }, { login: LOGIN, password: PASSWORD, fetchImpl });
+  assert.equal(result.body.ok, false);
+  if (!result.body.ok) {
+    assert.equal(result.body.code, "auth");
+    assert.equal("organicSlots" in result.body, false);
+    assert.equal("paid" in result.body, false);
+    assert.equal(JSON.stringify(result.body).includes(PASSWORD), false);
+  }
+});
+
+test("serp stub reports availability without calling a provider", () => {
+  const missing = serpStubPayload(false);
+  assert.equal(missing.serpAvailable, false);
+  assert.equal(missing.calledProvider, false);
+  assert.equal(missing.billing, "disabled");
+  assert.match(missing.message, /粘贴/);
+  assert.match(missing.message, /不要补行/);
+  const ready = serpStubPayload(true);
+  assert.equal(ready.serpAvailable, true);
+  assert.equal(ready.calledProvider, false);
+  assert.match(ready.message, /不会外呼/);
+  assert.match(ready.message, /不会扣费/);
+  const rejected = serpStubRejected();
+  assert.equal(rejected.ok, false);
+  assert.equal(rejected.calledProvider, false);
+  assert.match(rejected.message, /不会扣费/);
 });
 
 test("an auth failure is Chinese and does not invent rows", async () => {

@@ -179,6 +179,8 @@ export interface SerpRow {
   position: number;
   title: string;
   url: string;
+  /** 接口返回的域名。没有就空着，不要用标题编一个广告主。 */
+  domain?: string | null;
   type: string;
   source: string;
   pastedAt: string;
