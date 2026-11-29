@@ -1,5 +1,5 @@
-import { DFS_MODES, IDEAS_ROW_CAP, RELATED_LIMIT, TRENDS_RISING_CAP, TRENDS_TOP_CAP, pricePath, type DfsMode } from "./constants";
-import type { DfsKeywordRow, DfsPriceQuote } from "./types";
+import { DFS_MODES, IDEAS_ROW_CAP, RELATED_LIMIT, SERP_EXTRA_CAP, SERP_FEATURED_CAP, SERP_ORGANIC_CAP, SERP_PAID_CAP, TRENDS_RISING_CAP, TRENDS_TOP_CAP, pricePath, type DfsMode } from "./constants";
+import type { DfsKeywordRow, DfsPriceQuote, DfsSerpItem } from "./types";
 
 export interface Envelope {
   topCode: number | null;
@@ -293,6 +293,167 @@ function readLiveCost(node: unknown) {
   return null;
 }
 
+export function readSerpPrice(priceRoot: unknown) {
+  const live = asRecord(dig(priceRoot, ["serp", "google", "organic", "live"]));
+  if (!live) return null;
+  if (live.regular != null) return readLiveCost(live.regular);
+  return readLiveCost(live);
+}
+
+function cleanSerpText(value: unknown, max: number) {
+  if (typeof value !== "string") return null;
+  const text = value.trim();
+  if (!text) return null;
+  return text.length > max ? text.slice(0, max) : text;
+}
+
+function httpUrl(value: unknown) {
+  const text = cleanSerpText(value, 2000);
+  if (!text) return null;
+  try {
+    const url = new URL(text);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  } catch {
+    return null;
+  }
+  return text;
+}
+
+function positiveRank(value: unknown) {
+  if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) return null;
+  return value;
+}
+
+function readSerpItem(value: unknown, kind: DfsSerpItem["kind"]): DfsSerpItem | null {
+  const record = asRecord(value);
+  if (!record) return null;
+  const title = cleanSerpText(record.title, 500);
+  const url = httpUrl(record.url);
+  const domain = cleanSerpText(record.domain, 200);
+  const description = cleanSerpText(record.description, 800);
+  if (!title && !url && !domain) return null;
+  return {
+    kind,
+    position: positiveRank(record.rank_group),
+    rankAbsolute: positiveRank(record.rank_absolute),
+    title,
+    url,
+    domain,
+    description,
+  };
+}
+
+function takeCap<T>(items: T[], cap: number) {
+  return { rows: items.slice(0, cap), truncated: items.length > cap };
+}
+
+export interface NormalizedSerp {
+  organicSlots: Array<DfsSerpItem | null>;
+  extraOrganic: DfsSerpItem[];
+  unrankedOrganic: DfsSerpItem[];
+  paid: DfsSerpItem[];
+  featured: DfsSerpItem[];
+  paidTruncated: boolean;
+  itemTypes: string[];
+  ignoredTypes: string[];
+  seResultsCount: number | null;
+  checkUrl: string | null;
+  observedAt: string | null;
+  returnedKeyword: string | null;
+  returnedLocationCode: number | null;
+  spell: { keyword: string; type: string | null } | null;
+}
+
+export function emptySerp(): NormalizedSerp {
+  return {
+    organicSlots: Array.from({ length: SERP_ORGANIC_CAP }, () => null),
+    extraOrganic: [],
+    unrankedOrganic: [],
+    paid: [],
+    featured: [],
+    paidTruncated: false,
+    itemTypes: [],
+    ignoredTypes: [],
+    seResultsCount: null,
+    checkUrl: null,
+    observedAt: null,
+    returnedKeyword: null,
+    returnedLocationCode: null,
+    spell: null,
+  };
+}
+
+export function normalizeSerp(result: unknown): NormalizedSerp {
+  const root = Array.isArray(result) ? asRecord(result[0]) : asRecord(result);
+  if (!root) return emptySerp();
+  const slots: Array<DfsSerpItem | null> = Array.from({ length: SERP_ORGANIC_CAP }, () => null);
+  const extraOrganic: DfsSerpItem[] = [];
+  const unrankedOrganic: DfsSerpItem[] = [];
+  const paid: DfsSerpItem[] = [];
+  const featured: DfsSerpItem[] = [];
+  const ignored = new Set<string>();
+  const items = Array.isArray(root.items) ? root.items : [];
+  for (const item of items) {
+    const record = asRecord(item);
+    const type = typeof record?.type === "string" ? record.type.trim() : "";
+    if (type === "organic") {
+      const row = readSerpItem(record, "organic");
+      if (!row) continue;
+      if (row.position == null) {
+        unrankedOrganic.push(row);
+        continue;
+      }
+      if (row.position > SERP_ORGANIC_CAP) {
+        extraOrganic.push(row);
+        continue;
+      }
+      const index = row.position - 1;
+      if (slots[index]) {
+        extraOrganic.push(row);
+        continue;
+      }
+      slots[index] = row;
+      continue;
+    }
+    if (type === "paid") {
+      const row = readSerpItem(record, "paid");
+      if (row) paid.push(row);
+      continue;
+    }
+    if (type === "featured_snippet") {
+      const row = readSerpItem(record, "featured_snippet");
+      if (row) featured.push(row);
+      continue;
+    }
+    if (type) ignored.add(type);
+  }
+  const itemTypes = Array.isArray(root.item_types)
+    ? root.item_types.filter((item): item is string => typeof item === "string" && item.trim().length > 0).map((item) => item.trim())
+    : [];
+  for (const type of itemTypes) {
+    if (type !== "organic" && type !== "paid" && type !== "featured_snippet") ignored.add(type);
+  }
+  const spellRecord = asRecord(root.spell);
+  const spellKeyword = cleanSerpText(spellRecord?.keyword, 500);
+  const returnedLocation = root.location_code;
+  return {
+    organicSlots: slots,
+    extraOrganic: takeCap(extraOrganic, SERP_EXTRA_CAP).rows,
+    unrankedOrganic: takeCap(unrankedOrganic, SERP_EXTRA_CAP).rows,
+    paid: takeCap(paid, SERP_PAID_CAP).rows,
+    featured: takeCap(featured, SERP_FEATURED_CAP).rows,
+    paidTruncated: paid.length > SERP_PAID_CAP,
+    itemTypes: [...new Set(itemTypes)].slice(0, 40),
+    ignoredTypes: [...ignored].slice(0, 40),
+    seResultsCount: metricOrNull(root.se_results_count),
+    checkUrl: httpUrl(root.check_url),
+    observedAt: cleanSerpText(root.datetime, 40),
+    returnedKeyword: cleanSerpText(root.keyword, 500),
+    returnedLocationCode: typeof returnedLocation === "number" && Number.isInteger(returnedLocation) ? returnedLocation : null,
+    spell: spellKeyword ? { keyword: spellKeyword, type: cleanSerpText(spellRecord?.type, 80) } : null,
+  };
+}
+
 export function parseAccount(body: unknown) {
   const envelope = readEnvelope(body);
   const result = Array.isArray(envelope.result) ? asRecord(envelope.result[0]) : asRecord(envelope.result);
@@ -302,5 +463,5 @@ export function parseAccount(body: unknown) {
     const quote = readLiveCost(dig(result.price, pricePath(mode.id)));
     return { mode: mode.id, label: mode.label, channel: mode.channel, cost: quote?.cost ?? null, costType: quote?.costType ?? null };
   });
-  return { balance: metricOrNull(money?.balance), prices };
+  return { balance: metricOrNull(money?.balance), prices, serpPrice: readSerpPrice(result.price) };
 }

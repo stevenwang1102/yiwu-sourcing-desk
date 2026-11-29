@@ -3,6 +3,7 @@
 import { createContext, useContext, useMemo, useSyncExternalStore } from "react";
 import { clearAtpSession } from "./atp/session";
 import { clearDfsSession } from "./dfs/session";
+import { clearDfsSerpSession } from "./dfs/serp-session";
 import { isKeywordOrigin, normalizeCustomers, normalizeMeasured, originLabel } from "./keyword-origin";
 import { recommendFor, toStored } from "./recommend";
 import { LEGACY_PRODUCT_NAME_ZH } from "./brand";
@@ -334,6 +335,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       resetAll: () => {
         clearAtpSession();
         clearDfsSession();
+        clearDfsSerpSession();
         persist(seedState());
       },
     };

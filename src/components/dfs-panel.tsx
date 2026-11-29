@@ -189,7 +189,7 @@ export function DfsPanel({ initialKeyword, initialMarket }: { initialKeyword: st
     <Card id="dataforseo" className="scroll-mt-24 p-4">
       <SectionTitle title="DataForSEO 检索" action={<ProvBadge kind={result?.rows.length ? "measured" : "unknown"} />} />
       <p className="text-sm leading-6 text-muted-foreground">
-        选一种查询，填写关键词，再点「开始检索」。打开本页只核对账户是否配好、余额和价目，不会创建关键字任务，也不会扣查询费。默认只做一次搜索量查询。相同条件如果本浏览器或服务器刚查过，会直接用那份结果并写明，不再次扣费。返回的数字标为实测，来源是 DataForSEO；没返回的保持未知。
+        选一种查询，填写关键词，再点「开始检索」。打开本页只核对账户是否配好、余额和价目，不会创建关键字任务，也不会查询搜索结果。默认只做一次搜索量查询。相同条件如果本浏览器或服务器刚查过，会直接用那份结果并写明，不再次扣费。返回的数字标为实测，来源是 DataForSEO；没返回的保持未知。搜索结果在下面另一张卡片，同样要点「开始检索」才会查。
       </p>
       <div className="mt-3 space-y-3">
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">

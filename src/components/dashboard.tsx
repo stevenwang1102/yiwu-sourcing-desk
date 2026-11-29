@@ -207,7 +207,7 @@ export function Dashboard() {
             </div>
           )}
           <p className="mt-3 text-xs leading-5 text-muted-foreground">
-            域名和流量不在这里编造。要看前十是谁，去单品分析粘贴当次搜索结果，或先看按意图分组的示例结构。
+            域名和流量不在这里编造。要看前十是谁，去数据工位获取或粘贴当次搜索结果，或先看按意图分组的示例结构。
             验证预算若要用：{BUDGET_FORMULA} 当前门槛约等于点击 {settings.testClicks} 次。询盘公式：{INQUIRY_FORMULA}
           </p>
         </Card>

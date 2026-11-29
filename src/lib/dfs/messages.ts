@@ -1,5 +1,5 @@
 export const MISSING_CREDENTIALS_MESSAGE =
-  "服务器还没有配好 DataForSEO。请在服务器环境变量里同时填写 DATAFORSEO_LOGIN 和 DATAFORSEO_PASSWORD（API 登录名和 API 密码）。不要加 NEXT_PUBLIC_ 前缀，不要写进仓库，也不要只填其中一个。配好之前，粘贴录入和 AnswerThePublic 仍可使用。打开本页不会创建关键字任务。";
+  "服务器还没有配好 DataForSEO。请在服务器环境变量里同时填写 DATAFORSEO_LOGIN 和 DATAFORSEO_PASSWORD（API 登录名和 API 密码）。不要加 NEXT_PUBLIC_ 前缀，不要写进仓库，也不要只填其中一个。配好之前，粘贴录入、当次搜索粘贴和 AnswerThePublic 仍可使用。打开本页不会创建关键字任务，也不会发起搜索结果查询。";
 
 export interface ExplainedFailure {
   code: string;

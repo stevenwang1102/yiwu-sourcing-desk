@@ -216,6 +216,12 @@ export function ProductScreen() {
           </Link>
           。只预填关键词和市场，不会自动开始检索，因此不会扣关键字查询费。写入词表后，对得上的词标成实测，来源写 DataForSEO。
         </p>
+        <p className="mt-2 text-sm leading-6">
+          <Link className="underline underline-offset-2" href={`/data?keyword=${encodeURIComponent(product.nameEn)}&market=${workspace.market}#serp`}>
+            到数据工位获取「{product.nameEn}」的当次搜索结果
+          </Link>
+          。只预填关键词和市场，不会自动查询，因此不会扣 SERP 费用。取回的自然结果和广告标为实测，来源写 DataForSEO。
+        </p>
         <div className="mt-3 space-y-2">
           <p className="text-sm font-medium">把关键字规划师表贴在这里</p>
           <Textarea value={paste} rows={4} placeholder={"Keyword\tAvg. monthly searches\tCompetition\tTop of page bid (low range)\tTop of page bid (high range)"} onChange={(event) => setPaste(event.target.value)} />
@@ -242,13 +248,13 @@ export function ProductScreen() {
             </tbody>
           </table>
         </div>
-        <p className="mt-2 text-xs text-muted-foreground">上表是讲解结构，不是这次搜索的前十，也没有编造真实网站的流量。你自己的观察请到数据工位粘贴。</p>
+        <p className="mt-2 text-xs text-muted-foreground">上表是讲解结构，不是这次搜索的前十，也没有编造真实网站的流量。你自己的观察请到数据工位获取或粘贴。</p>
         {state.serp.filter((row) => row.productId === product.id).length ? (
           <div className="mt-3">
-            <p className="mb-1 text-sm font-medium">你贴过的 SERP <ProvBadge kind="measured" /></p>
+            <p className="mb-1 text-sm font-medium">数据工位记下的当次搜索 <ProvBadge kind="measured" /></p>
             <ul className="text-sm">
-              {state.serp.filter((row) => row.productId === product.id).slice(0, 10).map((row) => (
-                <li key={row.id}>{row.position}. {row.title} · {row.type}</li>
+              {state.serp.filter((row) => row.productId === product.id).slice(0, 24).map((row) => (
+                <li key={row.id}>{row.position}. {row.title || "未知"} · {row.type} · {row.source}</li>
               ))}
             </ul>
           </div>

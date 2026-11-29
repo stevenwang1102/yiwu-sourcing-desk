@@ -1,9 +1,9 @@
-import { clearLookupCache, storeLookup, takeCachedLookup } from "./cache";
-import { endpointPath, modeById } from "./constants";
+import { clearLookupCache, storeLookup, storeSerp, takeCachedLookup, takeCachedSerp } from "./cache";
+import { SERP_DEPTH, SERP_DEVICE, SERP_ENDPOINT, endpointPath, modeById, serpTypeLabel } from "./constants";
 import { MISSING_CREDENTIALS_MESSAGE, explainDfsFailure } from "./messages";
-import { normalizeByMode, parseAccount, readEnvelope } from "./normalize";
-import type { DfsAccountResponse, DfsLookupResponse, DfsPublicError } from "./types";
-import { hasCredentials, parseLookupInput } from "./validate";
+import { emptySerp, normalizeByMode, normalizeSerp, parseAccount, readEnvelope, type NormalizedSerp } from "./normalize";
+import type { DfsAccountResponse, DfsLookupResponse, DfsPublicError, DfsSerpResponse } from "./types";
+import { hasCredentials, parseLookupInput, parseSerpInput } from "./validate";
 
 const ORIGIN = "https://api.dataforseo.com";
 
@@ -114,9 +114,19 @@ export async function executeAccount(options: ServiceOptions) {
     ok: true,
     configured: true,
     keywordTask: false,
+    serpTask: false,
     balance: account.balance,
     prices: account.prices,
-    note: "这次只请求了不计费的账户接口，没有创建关键字任务，也没有扣搜索量、建议词、相关词或趋势的查询费。",
+    serp: {
+      available: true,
+      label: "搜索结果",
+      channel: "Google 桌面搜索结果",
+      cost: account.serpPrice?.cost ?? null,
+      costType: account.serpPrice?.costType ?? null,
+      device: SERP_DEVICE,
+      depth: SERP_DEPTH,
+    },
+    note: "这次只请求了不计费的账户接口，没有创建关键字任务，也没有发起搜索结果查询，因此没有扣搜索量、建议词、相关词、趋势或 SERP 的费用。",
   };
   return { status: 200, body: payload };
 }
@@ -237,6 +247,139 @@ export async function executeLookup(raw: unknown, options: ServiceOptions) {
     cacheKey: parsed.value.cacheKey,
   };
   storeLookup(scope, parsed.value.cacheKey, payload, now);
+  return { status: 200, body: payload };
+}
+
+function countOrganic(serp: NormalizedSerp) {
+  return serp.organicSlots.filter((item) => item != null).length + serp.extraOrganic.length + serp.unrankedOrganic.length;
+}
+
+function serpMessage(input: {
+  serp: NormalizedSerp;
+  languageLabel: string;
+  locationLabel: string;
+  locationCode: number;
+  cost: number | null;
+}) {
+  const organicCount = countOrganic(input.serp);
+  const organic = organicCount < SERP_DEPTH
+    ? `自然结果 ${organicCount} 条。没有返回的名次保持空白，标为未知，没有补标题、链接或广告主。`
+    : `自然结果 ${organicCount} 条。`;
+  const ads = input.serp.paid.length === 0
+    ? "这次结果里没有广告。这只说明当次返回是空的，不能当成这个词没有人投放。"
+    : `这次返回 ${input.serp.paid.length} 条广告。这只说明这些广告出现在当次结果里，不是投放结论，也不是广告花费。`;
+  const truncated = input.serp.paidTruncated ? "广告条数很多，这里没有全部展开，不能把没展开的当成没有广告。" : "";
+  const spell = input.serp.spell
+    ? `搜索引擎改用了「${input.serp.spell.keyword}」${input.serp.spell.type ? `（${input.serp.spell.type}）` : ""}。下面按接口返回的行展示。`
+    : "";
+  const location = input.serp.returnedLocationCode != null && input.serp.returnedLocationCode !== input.locationCode
+    ? `接口带回的地区代码是 ${input.serp.returnedLocationCode}，和请求的 ${input.locationCode} 不一致。行内容没有改写成请求的市场。`
+    : "";
+  const ignored = input.serp.ignoredTypes.length
+    ? `接口还标了这些类型，没有把它们写成自然结果或广告：${input.serp.ignoredTypes.map((type) => serpTypeLabel(type)).join("、")}。`
+    : "";
+  return [
+    `Google 桌面搜索，深度 ${SERP_DEPTH}，${input.languageLabel} / ${input.locationLabel}。`,
+    "标为实测，来源 DataForSEO。",
+    "这是查询当下、这个市场的一次观察，不是长期排名。",
+    organic,
+    ads,
+    truncated,
+    spell,
+    location,
+    ignored,
+    `${costText(input.cost)}。`,
+  ].filter(Boolean).join("");
+}
+
+function markReusedSerp(body: DfsSerpResponse): DfsSerpResponse {
+  const note = "服务器在最近 6 小时内已有完全相同的市场、语言、关键词和桌面深度，这次交回那份搜索结果，没有再次请求 DataForSEO，因此没有再扣 SERP 费用。";
+  return {
+    ...body,
+    reused: true,
+    charged: false,
+    cost: null,
+    reuseNote: note,
+    message: `${note}${body.message}`,
+  };
+}
+
+function serpTaskBody(keyword: string, locationCode: number, languageCode: string) {
+  return [{
+    keyword,
+    location_code: locationCode,
+    language_code: languageCode,
+    device: SERP_DEVICE,
+    depth: SERP_DEPTH,
+    tag: "yiwu-sourcing-desk",
+  }];
+}
+
+export async function executeSerp(raw: unknown, options: ServiceOptions) {
+  const creds = hasCredentials(options.login ?? undefined, options.password ?? undefined);
+  if (!creds) return missingCredentials();
+  const parsed = parseSerpInput(raw);
+  if (!parsed.ok) {
+    return failure(true, { code: "invalid", httpStatus: 400, retryAfterSeconds: null, message: parsed.message });
+  }
+  const scope = accountScope(creds.login);
+  const now = options.now?.() ?? Date.now();
+  if (!parsed.value.refresh) {
+    const cached = takeCachedSerp(scope, parsed.value.cacheKey, now);
+    if (cached) return { status: 200, body: markReusedSerp(cached) };
+  }
+  const called = await callApi(
+    { ...options, login: creds.login, password: creds.password },
+    SERP_ENDPOINT,
+    { method: "POST", body: serpTaskBody(parsed.value.keyword, parsed.value.locationCode, parsed.value.languageCode), timeoutMs: 110_000 },
+  );
+  if (!called.ok) return called.result;
+  const envelope = readEnvelope(called.body);
+  const noResults = envelope.topCode === 40102 || envelope.taskCode === 40102;
+  if (!noResults && (called.response.status !== 200 || envelope.topCode !== 20000 || (envelope.taskCode != null && envelope.taskCode !== 20000))) {
+    return rejectEnvelope(called.response.status, called.body, called.response.headers.get("retry-after"));
+  }
+  const serp = noResults ? emptySerp() : normalizeSerp(envelope.result);
+  const message = serpMessage({
+    serp,
+    languageLabel: parsed.value.languageLabel,
+    locationLabel: parsed.value.locationLabel,
+    locationCode: parsed.value.locationCode,
+    cost: envelope.cost,
+  });
+  const payload: DfsSerpResponse = {
+    ok: true,
+    keyword: parsed.value.keyword,
+    marketId: parsed.value.marketId,
+    locationCode: parsed.value.locationCode,
+    locationLabel: parsed.value.locationLabel,
+    languageCode: parsed.value.languageCode,
+    languageLabel: parsed.value.languageLabel,
+    device: parsed.value.device,
+    depth: parsed.value.depth,
+    organicSlots: serp.organicSlots,
+    extraOrganic: serp.extraOrganic,
+    unrankedOrganic: serp.unrankedOrganic,
+    paid: serp.paid,
+    featured: serp.featured,
+    paidTruncated: serp.paidTruncated,
+    itemTypes: serp.itemTypes,
+    ignoredTypes: serp.ignoredTypes,
+    seResultsCount: serp.seResultsCount,
+    checkUrl: serp.checkUrl,
+    observedAt: serp.observedAt,
+    returnedKeyword: serp.returnedKeyword,
+    returnedLocationCode: serp.returnedLocationCode,
+    spell: serp.spell,
+    reused: false,
+    reuseNote: null,
+    cost: envelope.cost,
+    charged: true,
+    message,
+    fetchedAt: new Date(now).toISOString(),
+    cacheKey: parsed.value.cacheKey,
+  };
+  storeSerp(scope, parsed.value.cacheKey, payload, now);
   return { status: 200, body: payload };
 }
 
