@@ -6,11 +6,14 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PRODUCT_NAME_ZH } from "@/lib/brand";
-import { CATEGORIES, MARKETS } from "@/lib/markets";
+import { categoryRecords } from "@/lib/categories";
+import { formatFxRate, fxDraft, parseFxRate } from "@/lib/format";
+import { MARKETS } from "@/lib/markets";
 import { INQUIRY_FORMULA } from "@/lib/sources";
 import { keywordStatus } from "@/lib/keyword-origin";
 import { useStore } from "@/lib/storage";
-import type { CategoryId, MarketId } from "@/lib/types";
+import type { MarketId } from "@/lib/types";
+import { useState } from "react";
 import { toast } from "sonner";
 
 export function SettingsScreen() {
@@ -24,15 +27,6 @@ export function SettingsScreen() {
       return;
     }
     updateSettings({ markets, defaultMarket: markets.includes(settings.defaultMarket) ? settings.defaultMarket : markets[0] });
-  }
-
-  function toggleCategory(id: CategoryId, on: boolean) {
-    const categories = on ? [...settings.categories, id] : settings.categories.filter((item) => item !== id);
-    if (!categories.length) {
-      toast.error("至少留一个类目");
-      return;
-    }
-    updateSettings({ categories });
   }
 
   return (
@@ -52,9 +46,10 @@ export function SettingsScreen() {
               <option value="CNY">人民币（按假设汇率）</option>
             </select>
           </label>
-          <label className="space-y-1 text-sm">
+          <label className="space-y-1 text-sm" htmlFor="fx-usd-cny">
             假设汇率：1 美元兑人民币
-            <Input inputMode="decimal" value={settings.fxUsdCny} onChange={(event) => updateSettings({ fxUsdCny: Number(event.target.value) || settings.fxUsdCny })} />
+            <AssumedRateField value={settings.fxUsdCny} onCommit={(fxUsdCny) => updateSettings({ fxUsdCny })} />
+            <span id="fx-usd-cny-hint" className="block text-xs leading-5 text-muted-foreground">假设，不是银行牌价。离开输入框后显示两位小数，例如 7.20。</span>
           </label>
         </div>
       </Card>
@@ -68,14 +63,7 @@ export function SettingsScreen() {
             </label>
           ))}
         </div>
-        <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          {CATEGORIES.map((category) => (
-            <label key={category.id} className="flex items-center gap-2 text-sm">
-              <Checkbox checked={settings.categories.includes(category.id)} onCheckedChange={(checked) => toggleCategory(category.id, Boolean(checked))} />
-              {category.name}
-            </label>
-          ))}
-        </div>
+        <CategoryEditor />
       </Card>
       <Card className="space-y-3 p-4">
         <h2 className="font-medium">假设比率</h2>
@@ -96,10 +84,137 @@ export function SettingsScreen() {
       <Card className="p-4">
         <h2 className="font-medium">示例数据</h2>
         <p className="mt-1 text-sm leading-6 text-muted-foreground">
-          当前有 {state.cases.length} 个案例、词库 {state.measured.length} 条（其中实测 {measuredCount} 条）、{state.customers.length} 个客户、{state.serp.length} 行搜索观察。恢复示例会清掉这些录入和客户名单，清掉本浏览器里尚未写入的 AnswerThePublic、DataForSEO 词和搜索结果，并放回预置的美国礼品询盘。
+          当前有 {state.cases.length} 个案例、词库 {state.measured.length} 条（其中实测 {measuredCount} 条）、{state.customers.length} 个客户、{state.serp.length} 行搜索观察。恢复示例会清掉这些录入和客户名单，清掉本浏览器里尚未写入的 AnswerThePublic、DataForSEO 词和搜索结果，并放回预置的美国礼品询盘。自加的类目会一并清掉，五个内置类目恢复原名并重新开启。
         </p>
         <Button className="mt-3" variant="destructive" onClick={() => { resetAll(); toast.success("已恢复示例数据"); }}>恢复示例并清空录入</Button>
       </Card>
+    </div>
+  );
+}
+
+function AssumedRateField({ value, onCommit }: { value: number; onCommit: (next: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const shown = draft ?? formatFxRate(value);
+
+  return (
+    <Input
+      id="fx-usd-cny"
+      type="text"
+      inputMode="decimal"
+      autoComplete="off"
+      spellCheck={false}
+      aria-describedby="fx-usd-cny-hint"
+      value={shown}
+      onFocus={() => setDraft(formatFxRate(value))}
+      onChange={(event) => {
+        const next = fxDraft(event.target.value);
+        if (next != null) setDraft(next);
+      }}
+      onBlur={() => {
+        const parsed = parseFxRate(draft ?? "");
+        setDraft(null);
+        if (parsed == null) {
+          toast.error("假设汇率要是大于 0 的数字，例如 7.25。");
+          return;
+        }
+        if (parsed !== value) onCommit(parsed);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") event.currentTarget.blur();
+      }}
+    />
+  );
+}
+
+function CategoryEditor() {
+  const { settings, addCategory, renameCategory, setCategoryEnabled, removeCategory } = useStore();
+  const rows = categoryRecords(settings);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [adding, setAdding] = useState("");
+
+  function commitName(id: string) {
+    const raw = drafts[id];
+    if (raw == null) return;
+    const result = renameCategory(id, raw);
+    if (!result.ok) toast.error(result.message);
+    setDrafts((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  }
+
+  return (
+    <div className="mt-4 border-t pt-4">
+      <h3 className="text-sm font-medium">要查询的类目</h3>
+      <p className="mt-1 text-xs leading-5 text-muted-foreground">
+        五个内置类目各带 10 个示例单品，可以改显示名，也可以停用，不能删除。自加类目会进顶部筛选和按需推荐；开始时没有单品，搜索量、CPC 和竞争结构保持未知。至少留一个类目。
+      </p>
+      <ul className="mt-3 space-y-2">
+        {rows.map((row) => (
+          <li key={row.id} className="flex items-center gap-2">
+            <Checkbox
+              checked={settings.categories.includes(row.id)}
+              aria-label={`启用${drafts[row.id] ?? row.name}`}
+              onCheckedChange={(checked) => {
+                const result = setCategoryEnabled(row.id, Boolean(checked));
+                if (!result.ok) toast.error(result.message);
+              }}
+            />
+            <Input
+              className="min-w-0 flex-1"
+              aria-label={`${row.name}的名称`}
+              value={drafts[row.id] ?? row.name}
+              onChange={(event) => setDrafts((prev) => ({ ...prev, [row.id]: event.target.value }))}
+              onBlur={() => commitName(row.id)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  event.currentTarget.blur();
+                }
+              }}
+            />
+            <span className="w-8 shrink-0 text-xs text-muted-foreground">{row.builtin ? "内置" : "自加"}</span>
+            {row.builtin ? null : (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label={`删除${row.name}`}
+                onClick={() => {
+                  const result = removeCategory(row.id);
+                  if (!result.ok) toast.error(result.message);
+                  else toast.success("已删除这个类目。内置目录没有动。");
+                }}
+              >
+                删除
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+      <form
+        className="mt-3 flex gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const result = addCategory(adding);
+          if (!result.ok) {
+            toast.error(result.message);
+            return;
+          }
+          setAdding("");
+          toast.success("已添加类目。目录里还没有单品，搜索量和 CPC 保持未知。");
+        }}
+      >
+        <Input
+          className="min-w-0 flex-1"
+          aria-label="新类目名称"
+          value={adding}
+          placeholder="新类目，例如宠物用品"
+          onChange={(event) => setAdding(event.target.value)}
+        />
+        <Button type="submit">添加类目</Button>
+      </form>
     </div>
   );
 }

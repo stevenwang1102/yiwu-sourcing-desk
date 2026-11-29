@@ -3,6 +3,7 @@
 import { GradeMark, LinkButton, ProvBadge } from "@/components/bits";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { EMPTY_CATEGORY_COPY, isBuiltinCategory } from "@/lib/categories";
 import { MARKET_MAP } from "@/lib/markets";
 import { useStore } from "@/lib/storage";
 import { trendBoard, type TrendCard } from "@/lib/trends";
@@ -10,8 +11,14 @@ import { toast } from "sonner";
 
 export function TrendsScreen() {
   const { workspace, settings, setReportProducts } = useStore();
-  const board = trendBoard(workspace.market, workspace.category);
+  const board = trendBoard(workspace.market, workspace.category, {
+    categoryNames: settings.categoryNames,
+    enabled: settings.categories,
+  });
   const market = MARKET_MAP[workspace.market];
+  const customScope = workspace.category === "all"
+    ? settings.categories.length > 0 && settings.categories.every((id) => !isBuiltinCategory(id))
+    : !isBuiltinCategory(workspace.category);
 
   return (
     <div className="space-y-6">
@@ -22,21 +29,27 @@ export function TrendsScreen() {
           {market.name} · {market.lang}。这里是销售主动开口的清单：上升、季节、新品窗口，以及本周值得发一版的货。所有趋势百分比都是示例信号，发之前用 Google Trends 看相对热度。
         </p>
       </div>
-      <section>
-        <h2 className="mb-3 font-medium">本周值得发</h2>
-        {board.week.length ? (
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {board.week.map((card) => (
-              <TrendArticle key={card.id} card={card} onReport={() => setReportProducts([card.product.id], null)} />
-            ))}
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">这个市场的目录没有主推单品，所以没有示例趋势。搜索量保持未知，到数据工位按这个国家的语言查。</p>
-        )}
-      </section>
-      <Board title="示例趋势向上" cards={board.rising} empty="当前筛选里没有被标成上行的单品。" onReport={(id) => setReportProducts([id], null)} />
-      <Board title="季节窗口" cards={board.seasonal} empty="当前筛选没有节日或换季标记。11 月前后，礼品和年初健身会更多出现在其他类目。" onReport={(id) => setReportProducts([id], null)} />
-      <Board title="新品窗口" cards={board.fresh} empty="没有标成新品窗口的单品。新品不等于好做，先看合规未知项。" onReport={(id) => setReportProducts([id], null)} />
+      {customScope ? (
+        <p className="text-sm leading-6 text-muted-foreground">{EMPTY_CATEGORY_COPY}</p>
+      ) : (
+        <>
+          <section>
+            <h2 className="mb-3 font-medium">本周值得发</h2>
+            {board.week.length ? (
+              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                {board.week.map((card) => (
+                  <TrendArticle key={card.id} card={card} onReport={() => setReportProducts([card.product.id], null)} />
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">这个市场的目录没有主推单品，所以没有示例趋势。搜索量保持未知，到数据工位按这个国家的语言查。</p>
+            )}
+          </section>
+          <Board title="示例趋势向上" cards={board.rising} empty="当前筛选里没有被标成上行的单品。" onReport={(id) => setReportProducts([id], null)} />
+          <Board title="季节窗口" cards={board.seasonal} empty="当前筛选没有节日或换季标记。11 月前后，礼品和年初健身会更多出现在其他类目。" onReport={(id) => setReportProducts([id], null)} />
+          <Board title="新品窗口" cards={board.fresh} empty="没有标成新品窗口的单品。新品不等于好做，先看合规未知项。" onReport={(id) => setReportProducts([id], null)} />
+        </>
+      )}
       <p className="text-xs leading-5 text-muted-foreground">
         公司名「{settings.companyName}」出现在报告抬头。推新话术默认不冒充工厂，也不把示例趋势说成 Keyword Planner 的结果。
       </p>

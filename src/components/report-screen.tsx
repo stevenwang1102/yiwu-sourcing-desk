@@ -4,8 +4,9 @@ import { BrandLockup } from "@/components/brand-lockup";
 import { GradeMark, ProvBadge } from "@/components/bits";
 import { Button } from "@/components/ui/button";
 import { getProduct } from "@/lib/catalog";
-import { formatRange } from "@/lib/format";
-import { CATEGORY_MAP, marketName } from "@/lib/markets";
+import { categoryLabel } from "@/lib/categories";
+import { formatFxRate, formatRange } from "@/lib/format";
+import { marketName } from "@/lib/markets";
 import { INQUIRY_FORMULA, SCORE_FORMULA } from "@/lib/sources";
 import { scoreProduct } from "@/lib/scoring";
 import { useStore } from "@/lib/storage";
@@ -78,7 +79,7 @@ export function ReportScreen() {
                   return (
                     <tr key={product.id} className="border-b border-zinc-200 align-top">
                       <td className="py-1 pr-2"><b>{product.nameZh}</b><div className="text-zinc-500">{product.nameEn}</div></td>
-                      <td className="py-1">{CATEGORY_MAP[product.category].name}</td>
+                      <td className="py-1">{categoryLabel(settings, product.category)}</td>
                       <td className="py-1">{scored ? <span className="inline-flex items-center gap-1"><GradeMark grade={scored.grade} />{scored.index}</span> : "未知"}</td>
                       <td className="py-1">{formatRange(product.priceUsd, { ...settings, currency: "USD" })}</td>
                       <td className="py-1">{product.moq}</td>
@@ -131,7 +132,7 @@ export function ReportScreen() {
             <p><ProvBadge kind="unknown" /> 进口额、真实询盘、未贴的当地语言搜索量、未做的检测。</p>
             <p><ProvBadge kind="assumption" /> {INQUIRY_FORMULA}</p>
             <p>{SCORE_FORMULA}</p>
-            <p>汇率若显示人民币，按设置里的假设汇率 {settings.fxUsdCny}，不是银行牌价。本报告由 {settings.companyName} 内部使用。</p>
+            <p>汇率若显示人民币，按设置里的假设汇率 {formatFxRate(settings.fxUsdCny)}，不是银行牌价。本报告由 {settings.companyName} 内部使用。</p>
           </footer>
         </article>
       )}

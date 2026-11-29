@@ -20,11 +20,15 @@ export function OpportunityMatrix({
   market,
   onCompare,
   compared,
+  labels,
+  emptyNote,
 }: {
   products: Product[];
   market: MarketId;
   onCompare: (id: string) => void;
   compared: string[];
+  labels?: Record<string, string>;
+  emptyNote?: string;
 }) {
   const [active, setActive] = useState<string | null>(products[0]?.id ?? null);
   const points = useMemo(
@@ -82,10 +86,10 @@ export function OpportunityMatrix({
           })}
         </svg>
         <div className="mt-2 flex flex-wrap gap-3 text-xs">
-          {Object.entries(COLOR).map(([id, color]) => (
+          {[...new Set(points.map((point) => point.product.category))].map((id) => (
             <span key={id} className="inline-flex items-center gap-1">
-              <span className="size-2.5 rounded-full" style={{ background: color }} />
-              {CATEGORY_MAP[id as keyof typeof CATEGORY_MAP].name}
+              <span className="size-2.5 rounded-full" style={{ background: COLOR[id] ?? "var(--muted-foreground)" }} />
+              {labels?.[id] ?? CATEGORY_MAP[id as keyof typeof CATEGORY_MAP]?.name ?? id}
             </span>
           ))}
         </div>
@@ -113,7 +117,7 @@ export function OpportunityMatrix({
           </div>
         </div>
       ) : (
-        <div className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">这个市场和类目下没有可画进矩阵的主推单品。</div>
+        <div className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">{emptyNote ?? "这个市场和类目下没有可画进矩阵的主推单品。"}</div>
       )}
     </div>
   );

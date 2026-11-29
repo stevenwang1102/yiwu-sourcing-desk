@@ -8,11 +8,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { getProduct } from "@/lib/catalog";
-import { BUYER_TYPES, CATEGORIES, CERT_OPTIONS, MARKETS } from "@/lib/markets";
+import { EMPTY_CATEGORY_COPY, enabledCategories, isBuiltinCategory } from "@/lib/categories";
+import { BUYER_TYPES, CERT_OPTIONS, MARKETS } from "@/lib/markets";
 import { recommendFor } from "@/lib/recommend";
 import { scoreProduct } from "@/lib/scoring";
 import { useStore } from "@/lib/storage";
-import type { CategoryId, MarketId } from "@/lib/types";
+import type { MarketId } from "@/lib/types";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -30,12 +31,15 @@ const EMPTY = {
 
 export function RecommendScreen() {
   const { state, settings, workspace, saveCase, deleteCase, setReportProducts, setMarket } = useStore();
-  const [form, setForm] = useState({ ...EMPTY, market: workspace.market, category: workspace.category === "all" ? "funny" : workspace.category });
+  const categoryOptions = enabledCategories(settings);
+  const fallbackCategory = categoryOptions.find((item) => item.id === "funny")?.id ?? categoryOptions[0]?.id ?? "funny";
+  const [form, setForm] = useState({ ...EMPTY, market: workspace.market, category: workspace.category === "all" ? fallbackCategory : workspace.category });
   const [activeCase, setActiveCase] = useState(state.cases[0]?.id ?? "");
+  const activeCategory = categoryOptions.some((item) => item.id === form.category) ? form.category : fallbackCategory;
   const preview = useMemo(() => {
-    const inquiry = toInquiry(form);
-    return recommendFor(inquiry).slice(0, 8);
-  }, [form]);
+    const inquiry = toInquiry({ ...form, category: activeCategory });
+    return recommendFor(inquiry, settings.categoryNames).slice(0, 8);
+  }, [form, activeCategory, settings.categoryNames]);
   const saved = state.cases.find((item) => item.id === activeCase) ?? state.cases[0];
 
   function loadSeed() {
@@ -52,7 +56,7 @@ export function RecommendScreen() {
       notes: seed.notes,
       certs: seed.certs,
       market: seed.market,
-      category: seed.category === "all" ? "funny" : seed.category,
+      category: categoryOptions.some((item) => item.id === seed.category) ? seed.category : fallbackCategory,
     });
     toast.message("已载入示例询盘，还没有写入新案例");
   }
@@ -62,7 +66,7 @@ export function RecommendScreen() {
       toast.error("先写客户要什么");
       return;
     }
-    const id = saveCase(toInquiry(form), form.notes);
+    const id = saveCase(toInquiry({ ...form, category: activeCategory }), form.notes);
     setActiveCase(id);
     setMarket(form.market);
     toast.success("推荐案例已保存到这台浏览器");
@@ -91,7 +95,7 @@ export function RecommendScreen() {
                 <FieldSelect value={form.market} onChange={(value) => setForm({ ...form, market: value as MarketId })} options={MARKETS.filter((item) => settings.markets.includes(item.id)).map((item) => ({ value: item.id, label: `${item.name} · ${item.lang}` }))} />
               </Field>
               <Field label="类目">
-                <FieldSelect value={form.category} onChange={(value) => setForm({ ...form, category: value as CategoryId })} options={CATEGORIES.filter((item) => settings.categories.includes(item.id)).map((item) => ({ value: item.id, label: item.name }))} />
+                <FieldSelect value={activeCategory} onChange={(value) => setForm({ ...form, category: value })} options={categoryOptions.map((item) => ({ value: item.id, label: item.name }))} />
               </Field>
             </div>
             <Field label="需求原文">
@@ -159,7 +163,7 @@ export function RecommendScreen() {
               </Card>
             );
           })}
-          {!preview.length ? <p className="text-sm text-muted-foreground">这个类目在设置里被关掉了。</p> : null}
+          {!preview.length ? <p className="text-sm text-muted-foreground">{isBuiltinCategory(activeCategory) ? "这个类目在设置里被关掉了，或目录里没有可配的单品。" : EMPTY_CATEGORY_COPY}</p> : null}
         </div>
       </div>
 
@@ -212,7 +216,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-function toInquiry(form: typeof EMPTY & { market: MarketId; category: CategoryId }) {
+function toInquiry(form: typeof EMPTY & { market: MarketId; category: string }) {
   const num = (value: string) => (value.trim() === "" || Number.isNaN(Number(value)) ? null : Number(value));
   return {
     title: form.title.trim() || "未命名推荐",

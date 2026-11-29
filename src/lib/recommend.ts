@@ -1,7 +1,7 @@
 import { PRODUCTS } from "./catalog";
 import { categoryName, marketName } from "./markets";
 import { marketSignal, scoreProduct } from "./scoring";
-import type { Inquiry, Product, StoredRecommendation } from "./types";
+import type { CategoryId, Inquiry, Product, StoredRecommendation } from "./types";
 
 export interface Recommendation extends StoredRecommendation {
   product: Product;
@@ -58,7 +58,10 @@ function pitchFor(
   return { zh, en };
 }
 
-export function recommendFor(inquiry: Omit<Inquiry, "id" | "createdAt" | "sampleCase">): Recommendation[] {
+export function recommendFor(
+  inquiry: Omit<Inquiry, "id" | "createdAt" | "sampleCase">,
+  categoryNames?: Partial<Record<CategoryId, string>>,
+): Recommendation[] {
   const rows: Recommendation[] = [];
   for (const product of PRODUCTS) {
     if (inquiry.category !== "all" && product.category !== inquiry.category) continue;
@@ -69,7 +72,7 @@ export function recommendFor(inquiry: Omit<Inquiry, "id" | "createdAt" | "sample
 
     if (inquiry.category !== "all") {
       score += 18;
-      reasons.push(`类目对齐：${categoryName(product.category)}`);
+      reasons.push(`类目对齐：${categoryName(product.category, categoryNames)}`);
     } else {
       score += 6;
     }
