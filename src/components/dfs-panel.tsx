@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { BROWSER_CACHE_TTL_MS, DFS_LANGUAGES, DFS_MARKETS, DFS_MODES, presetForDesk, type DfsMode } from "@/lib/dfs/constants";
+import { dfsMeasuredSource, measuredNote } from "@/lib/dfs/measured-save";
 import { getDfsSession, getServerDfsSession, sessionFromLookup, subscribeDfsSession, writeDfsSession } from "@/lib/dfs/session";
 import type { DfsAccountResponse, DfsKeywordRow, DfsLookupResponse, DfsPublicError } from "@/lib/dfs/types";
 import { parseLookupInput } from "@/lib/dfs/validate";
@@ -158,18 +159,18 @@ export function DfsPanel({ initialKeyword, initialMarket }: { initialKeyword: st
       bidCurrency: row.bidCurrency,
       trendIndex: row.trendIndex,
       cpc: row.cpc,
-      source: `DataForSEO · ${session.response.modeLabel}`,
+      source: dfsMeasuredSource(session.response.modeLabel),
       origin: "dataforseo",
       customerId: state.assignCustomerId,
       productId: matchProductId(row.keyword),
-      note: [
-        session.response.channel,
-        row.roleLabel,
-        `${session.response.languageLabel} / ${session.response.locationLabel}`,
-        row.competitionIndex == null ? null : `竞争指数 ${row.competitionIndex}`,
-        row.note,
-        "来自 DataForSEO。没有数字的记为未知，不是 0。CPC 和页首出价不是广告账户实际花费。趋势热度不是月搜索量。",
-      ].filter(Boolean).join(" · "),
+      note: measuredNote({
+        channel: session.response.channel,
+        roleLabel: row.roleLabel,
+        languageLabel: session.response.languageLabel,
+        locationLabel: session.response.locationLabel,
+        competitionIndex: row.competitionIndex,
+        rowNote: row.note,
+      }),
     })));
     toast.success(`已写入 ${capped.length} 条实测。来源 DataForSEO，客户 ${assignCustomerPhrase(state.customers, state.assignCustomerId)}。`);
   }

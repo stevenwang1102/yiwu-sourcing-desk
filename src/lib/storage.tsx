@@ -16,6 +16,7 @@ import {
   type CategoryChange,
 } from "./categories";
 import { normalizeFxRate } from "./format";
+import { mergeSharedDesk, parseSharedDesk, type SharedMergeCounts } from "./desk/shared-merge";
 import { isKeywordOrigin, normalizeCustomers, normalizeMeasured, originLabel } from "./keyword-origin";
 import { recommendFor, toStored } from "./recommend";
 import { LEGACY_PRODUCT_NAME_ZH } from "./brand";
@@ -153,6 +154,8 @@ interface StoreValue {
   removeMeasured: (id: string) => void;
   addSerp: (rows: Omit<SerpRow, "id" | "pastedAt">[]) => void;
   removeSerp: (id: string) => void;
+  /** Merge the server shared batch into measured and serp. Other local state stays. */
+  applySharedDesk: (raw: unknown) => SharedMergeCounts | null;
   setNote: (productId: string, body: string) => void;
   setCheck: (productId: string, label: string, patch: Partial<CheckState>) => void;
   resetAll: () => void;
@@ -372,6 +375,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           serp: [...rows.map((row) => ({ ...row, id: uid("serp"), pastedAt: new Date().toISOString() })), ...prev.serp],
         })),
       removeSerp: (id) => patch((prev) => ({ ...prev, serp: prev.serp.filter((row) => row.id !== id) })),
+      applySharedDesk: (raw) => {
+        const payload = parseSharedDesk(raw);
+        if (!payload) return null;
+        const merged = mergeSharedDesk(getSnapshot(), payload);
+        if (merged.changed) persist(merged.state);
+        return merged.counts;
+      },
       setNote: (productId, body) => patch((prev) => ({ ...prev, notes: { ...prev.notes, [productId]: body } })),
       setCheck: (productId, label, next) =>
         patch((prev) => {
