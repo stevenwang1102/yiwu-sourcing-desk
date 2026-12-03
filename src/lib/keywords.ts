@@ -71,7 +71,6 @@ function scenePhrase(product: Product) {
   if (product.seasons.includes("valentine")) return "valentine gift";
   if (product.seasons.includes("new-year")) return "new year";
   if (product.category === "kids") return "kids gift";
-  if (product.category === "wellness") return "wellness gift";
   return "gift";
 }
 

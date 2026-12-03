@@ -22,63 +22,49 @@ function envelope(result: unknown, cost = 0.075, code = 20000) {
   };
 }
 
-test("markets map the same way as AnswerThePublic, and the Middle East is two countries", () => {
+test("official markets keep planner location codes, and ME is not Montenegro", () => {
   const byId = Object.fromEntries(DFS_MARKETS.map((item) => [item.id, item]));
+  assert.equal(DFS_MARKETS.length, 50);
   assert.equal(byId.US.locationCode, 2840);
   assert.equal(byId.US.languageCode, "en");
   assert.equal(byId.UK.locationCode, 2826);
   assert.equal(byId.UK.languageCode, "en");
-  assert.equal(byId.DE.locationCode, 2276);
-  assert.equal(byId.DE.languageCode, "de");
-  assert.equal(byId.AU.locationCode, 2036);
-  assert.equal(byId.AU.languageCode, "en");
-  assert.equal(byId.AE.locationCode, 2784);
-  assert.equal(byId.AE.languageCode, "en");
-  assert.equal(byId.SA.locationCode, 2682);
-  assert.equal(byId.SA.languageCode, "ar");
-  assert.equal(byId.JP.locationCode, 2392);
-  assert.equal(byId.JP.languageCode, "ja");
-  assert.equal(byId.ES.locationCode, 2724);
-  assert.equal(byId.ES.languageCode, "es");
-  assert.equal(byId.MX.locationCode, 2484);
-  assert.equal(byId.MX.languageCode, "es");
-  assert.equal(byId.IT.locationCode, 2380);
-  assert.equal(byId.IT.languageCode, "it");
-  assert.equal(byId.FR.locationCode, 2250);
-  assert.equal(byId.FR.languageCode, "fr");
-  assert.equal(byId.PT.locationCode, 2620);
-  assert.equal(byId.PT.languageCode, "pt");
-  assert.equal(byId.BR.locationCode, 2076);
-  assert.equal(byId.BR.languageCode, "pt");
-  assert.equal(byId.NL.locationCode, 2528);
-  assert.equal(byId.NL.languageCode, "nl");
-  assert.equal(byId.PL.locationCode, 2616);
-  assert.equal(byId.PL.languageCode, "pl");
-  assert.equal(byId.KR.locationCode, 2410);
-  assert.equal(byId.KR.languageCode, "ko");
-  assert.equal(DFS_MARKETS.some((item) => (item.id as string) === "ME"), false);
-  assert.equal(presetForDesk("ME").id, "AE");
-  assert.equal(presetForDesk("UK").locationCode, 2826);
-  assert.equal(presetForDesk("JP").languageCode, "ja");
-  assert.equal(presetForDesk("ES").locationCode, 2724);
-  assert.equal(presetForDesk("MX").languageCode, "es");
-  assert.equal(presetForDesk("KR").languageCode, "ko");
-  assert.equal(presetForDesk("KR").locationCode, 2410);
+  assert.equal(byId.CA.locationCode, 2124);
+  assert.equal(byId.CA.languageCode, "en");
+  assert.equal(byId.UA.locationCode, 2804);
+  assert.equal(byId.UA.languageCode, "uk");
+  assert.equal(byId.MNE.locationCode, 2499);
+  assert.equal(byId.MNE.languageCode, "sr");
+  assert.equal(byId.BE.languageCode, "fr");
+  assert.equal(byId.CH.languageCode, "de");
+  assert.equal(byId.CY.languageCode, "el");
+  for (const id of ["ME", "JP", "MX", "KR", "AE", "SA"]) {
+    assert.equal(DFS_MARKETS.some((item) => item.id === id), false);
+  }
+  assert.equal(presetForDesk("ME"), null);
+  assert.equal(presetForDesk("UK")?.languageCode, "en");
+  assert.equal(presetForDesk("MNE")?.locationCode, 2499);
+  assert.equal(presetForDesk("UA")?.languageCode, "uk");
 });
 
 test("lookup input rejects anything that would fan out or leave the mapped markets", () => {
   const base = { mode: "volume", marketId: "US", languageCode: "en", text: "silicone utensil" };
   assert.equal(parseLookupInput(base).ok, true);
   assert.equal(parseLookupInput({ ...base, text: "" }).ok, false);
-  assert.match(parseLookupInput({ ...base, marketId: "ME" }).ok ? "" : (parseLookupInput({ ...base, marketId: "ME" }) as { message: string }).message, /阿联酋/);
+  assert.match(parseLookupInput({ ...base, marketId: "ME" }).ok ? "" : (parseLookupInput({ ...base, marketId: "ME" }) as { message: string }).message, /黑山/);
   const many = Array.from({ length: 21 }, (_, index) => `word${index}`).join("\n");
   assert.match((parseLookupInput({ ...base, text: many }) as { message: string }).message, /20/);
   assert.match((parseLookupInput({ ...base, mode: "ideas", text: "cup, mug" }) as { message: string }).message, /一个/);
   assert.match((parseLookupInput({ ...base, text: "cup 😀" }) as { message: string }).message, /符号/);
   const shirt = parseLookupInput({ ...base, text: "men's t-shirt" });
   assert.equal(shirt.ok, true);
-  const japan = parseLookupInput({ mode: "volume", marketId: "JP", languageCode: "ja", text: "ワイヤレスイヤホン" });
-  assert.equal(japan.ok, true);
+  const sweden = parseLookupInput({ mode: "volume", marketId: "SE", languageCode: "sv", text: "hörlurar" });
+  assert.equal(sweden.ok, true);
+  const ukraine = parseLookupInput({ mode: "volume", marketId: "UA", languageCode: "uk", text: "навушники" });
+  assert.equal(ukraine.ok, true);
+  const montenegro = parseLookupInput({ mode: "volume", marketId: "MNE", languageCode: "sr", text: "slušalice" });
+  assert.equal(montenegro.ok, true);
+  if (montenegro.ok) assert.equal(montenegro.value.locationCode, 2499);
   const germany = parseLookupInput({ mode: "related", marketId: "DE", languageCode: "de", text: "Küchenhelfer" });
   assert.equal(germany.ok, true);
   const same = parseLookupInput({ ...base, text: "Foo, foo" });
@@ -329,18 +315,18 @@ test("each mode hits only its own live endpoint", async () => {
   };
   const options = { login: LOGIN, password: PASSWORD, fetchImpl };
   await executeLookup({ mode: "ideas", marketId: "US", languageCode: "en", text: "phone" }, options);
-  await executeLookup({ mode: "related", marketId: "AE", languageCode: "en", text: "phone" }, options);
-  await executeLookup({ mode: "trends", marketId: "SA", languageCode: "ar", text: "phone" }, options);
+  await executeLookup({ mode: "related", marketId: "FR", languageCode: "fr", text: "phone" }, options);
+  await executeLookup({ mode: "trends", marketId: "SE", languageCode: "sv", text: "phone" }, options);
   assert.deepEqual(calls.map((url) => url.replace("https://api.dataforseo.com", "")), [
     "/v3/keywords_data/google_ads/keywords_for_keywords/live",
     "/v3/dataforseo_labs/google/related_keywords/live",
     "/v3/keywords_data/google_trends/explore/live",
   ]);
-  const trends = await executeLookup({ mode: "trends", marketId: "SA", languageCode: "ar", text: "phone" }, options);
+  const trends = await executeLookup({ mode: "trends", marketId: "SE", languageCode: "sv", text: "phone" }, options);
   assert.equal(calls.length, 3);
   assert.equal(trends.body.ok && trends.body.rows[0]?.trendIndex, 12);
   assert.equal(trends.body.ok && trends.body.rows[0]?.monthlySearches, null);
-  assert.equal(trends.body.ok && trends.body.locationCode, 2682);
+  assert.equal(trends.body.ok && trends.body.locationCode, 2752);
 });
 
 test("missing credentials and invalid input do not call DataForSEO", async () => {
@@ -429,13 +415,13 @@ test("serp input uses the same market codes and refuses a more expensive query",
   }
   const middleEast = parseSerpInput({ marketId: "ME", languageCode: "en", text: "cup" });
   assert.equal(middleEast.ok, false);
-  if (!middleEast.ok) assert.match(middleEast.message, /阿联酋/);
-  const korea = parseSerpInput({ marketId: "KR", languageCode: "ko", text: "무선 이어폰" });
-  assert.equal(korea.ok, true);
-  if (korea.ok) assert.equal(korea.value.locationCode, 2410);
-  const saudi = parseSerpInput({ marketId: "SA", languageCode: "ar", text: "cup" });
-  assert.equal(saudi.ok, true);
-  if (saudi.ok) assert.equal(saudi.value.locationCode, 2682);
+  if (!middleEast.ok) assert.match(middleEast.message, /黑山/);
+  const sweden = parseSerpInput({ marketId: "SE", languageCode: "sv", text: "hörlurar" });
+  assert.equal(sweden.ok, true);
+  if (sweden.ok) assert.equal(sweden.value.locationCode, 2752);
+  const montenegro = parseSerpInput({ marketId: "MNE", languageCode: "sr", text: "slušalice" });
+  assert.equal(montenegro.ok, true);
+  if (montenegro.ok) assert.equal(montenegro.value.locationCode, 2499);
   assert.match((parseSerpInput({ marketId: "US", languageCode: "en", text: "cup, mug" }) as { message: string }).message, /一个/);
   assert.match((parseSerpInput({ marketId: "US", languageCode: "en", text: "site:amazon.com cups" }) as { message: string }).message, /运算符/);
   assert.equal(parseSerpInput({ marketId: "US", languageCode: "en", text: "cup", depth: 100, device: "mobile" }).ok, true);
@@ -538,8 +524,8 @@ test("a serp lookup is one live regular call and does not invent ads", async () 
     assert.equal(Buffer.from(authorization.slice(6), "base64").toString("utf8"), `${LOGIN}:${PASSWORD}`);
     return Response.json(envelope([{
       keyword: "cup",
-      location_code: 2410,
-      language_code: "ko",
+      location_code: 2752,
+      language_code: "sv",
       datetime: "2026-11-29 03:00:00 +00:00",
       se_results_count: 12,
       item_types: ["organic"],
@@ -549,16 +535,16 @@ test("a serp lookup is one live regular call and does not invent ads", async () 
     }], 0.002));
   };
   const options = { login: LOGIN, password: PASSWORD, fetchImpl, now: () => Date.parse("2026-11-29T03:00:00.000Z") };
-  const first = await executeSerp({ marketId: "KR", languageCode: "ko", text: "컵세트", depth: 100, device: "mobile" }, options);
+  const first = await executeSerp({ marketId: "SE", languageCode: "sv", text: "hörlurar", depth: 100, device: "mobile" }, options);
   assert.equal(first.body.ok, true);
   if (!first.body.ok) return;
   assert.equal(calls.length, 1);
   assert.match(calls[0].url, /\/v3\/serp\/google\/organic\/live\/regular$/);
   const task = (calls[0].body as Array<Record<string, unknown>>)[0];
   assert.equal(Array.isArray(calls[0].body) && calls[0].body.length, 1);
-  assert.equal(task.keyword, "컵세트");
-  assert.equal(task.location_code, 2410);
-  assert.equal(task.language_code, "ko");
+  assert.equal(task.keyword, "hörlurar");
+  assert.equal(task.location_code, 2752);
+  assert.equal(task.language_code, "sv");
   assert.equal(task.device, "desktop");
   assert.equal(task.depth, 10);
   assert.equal("calculate_rectangles" in task, false);
@@ -578,13 +564,13 @@ test("a serp lookup is one live regular call and does not invent ads", async () 
   assert.equal(JSON.stringify(first.body).includes(PASSWORD), false);
   assert.equal(JSON.stringify(first.body).includes(LOGIN), false);
 
-  const second = await executeSerp({ marketId: "KR", languageCode: "ko", text: "컵세트" }, options);
+  const second = await executeSerp({ marketId: "SE", languageCode: "sv", text: "hörlurar" }, options);
   assert.equal(calls.length, 1);
   assert.equal(second.body.ok && second.body.reused, true);
   assert.equal(second.body.ok && second.body.charged, false);
   assert.match(second.body.ok ? second.body.message : "", /没有再扣/);
 
-  const third = await executeSerp({ marketId: "KR", languageCode: "ko", text: "컵세트", refresh: true }, options);
+  const third = await executeSerp({ marketId: "SE", languageCode: "sv", text: "hörlurar", refresh: true }, options);
   assert.equal(calls.length, 2);
   assert.equal(third.body.ok && third.body.reused, false);
 });

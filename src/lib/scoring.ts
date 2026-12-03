@@ -3,7 +3,7 @@ import { MARKET_MAP } from "./markets";
 import type { MarketId, Product, Settings } from "./types";
 
 export interface MarketSignal {
-  market: MarketId;
+  market: string;
   primary: boolean;
   monthlySearches: number | null;
   kd: number | null;
@@ -13,13 +13,13 @@ export interface MarketSignal {
   aio: number | null;
 }
 
-export function marketSignal(product: Product, market: MarketId): MarketSignal {
-  const factor = MARKET_MAP[market];
-  const primary = product.markets.includes(market);
-  if (!primary) {
+export function marketSignal(product: Product, market: string): MarketSignal {
+  const factor = MARKET_MAP[market as MarketId];
+  const listed = Boolean(factor) && product.markets.includes(market as MarketId);
+  if (!factor?.sampled || !listed) {
     return {
       market,
-      primary: false,
+      primary: listed,
       monthlySearches: null,
       kd: null,
       cpc: null,
@@ -61,7 +61,7 @@ export interface ScoreParts {
   signal: MarketSignal;
 }
 
-export function scoreProduct(product: Product, market: MarketId): ScoreParts | null {
+export function scoreProduct(product: Product, market: string): ScoreParts | null {
   const signal = marketSignal(product, market);
   if (signal.monthlySearches == null || signal.kd == null || signal.intent == null || signal.trend == null) {
     return null;
@@ -102,7 +102,7 @@ export function budgetEstimate(cpc: number | null, settings: Settings) {
   return Math.round(cpc * settings.testClicks);
 }
 
-export function weightedIntent(products: Product[], market: MarketId) {
+export function weightedIntent(products: Product[], market: string) {
   let weight = 0;
   let sum = 0;
   for (const product of products) {
