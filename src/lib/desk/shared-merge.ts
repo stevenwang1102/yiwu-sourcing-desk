@@ -1,7 +1,8 @@
 import { DFS_MARKETS } from "../dfs/constants";
+import { readStoredMonths } from "../dfs/volume-window";
 import { isKeywordOrigin } from "../keyword-origin";
 import { normalizeKeyword } from "../parse-metrics";
-import type { AppState, KeywordOrigin, MeasuredKeyword, SerpRow } from "../types";
+import type { AppState, KeywordOrigin, MeasuredKeyword, MeasuredMonth, SerpRow } from "../types";
 
 const VOLUME_CHANNEL = "Google Ads 搜索量";
 
@@ -29,6 +30,11 @@ const MARKET_PHRASES = [...DFS_MARKETS]
  * and any customer already assigned stay. When pastedAt is the same instant,
  * the local row stays, so a second refresh does not duplicate or rewrite it.
  *
+ * Monthly history travels with the volume row. A newer local row keeps its
+ * series. An older shared payload that has no monthlySeries key does not wipe
+ * a series already saved locally. When the snapshot includes that key, the
+ * series replaces the local one; null means those months are unknown.
+ *
  * Settings, cases, notes, customers, and rows with a different identity are
  * left as they are. The shared batch does not assign a customer.
  */
@@ -36,6 +42,11 @@ export interface SharedMeasured {
   marketId: string;
   keyword: string;
   monthlySearches: number | null;
+  /** Omitted on an older payload. Null means this snapshot has no usable months. */
+  monthlySeries?: MeasuredMonth[] | null;
+  latestMonth?: MeasuredMonth | null;
+  recentAverage?: number | null;
+  recentMissingMonths?: Array<{ year: number; month: number }> | null;
   competition: string | null;
   bidLow: number | null;
   bidHigh: number | null;
@@ -134,6 +145,39 @@ function uniqueId(preferred: string, used: Set<string>) {
   return next;
 }
 
+function own(raw: object, key: string) {
+  return Object.prototype.hasOwnProperty.call(raw, key);
+}
+
+/** Recompute the latest month and the 3-month average from the stored series. A bare average without months is ignored. */
+function parseHistory(raw: object): Pick<SharedMeasured, "monthlySeries" | "latestMonth" | "recentAverage" | "recentMissingMonths"> {
+  if (!own(raw, "monthlySeries")) return {};
+  const history = readStoredMonths((raw as { monthlySeries?: unknown }).monthlySeries);
+  return {
+    monthlySeries: history.months.length ? history.months : null,
+    latestMonth: history.latest,
+    recentAverage: history.recentAverage,
+    recentMissingMonths: history.missingMonths.length ? history.missingMonths : null,
+  };
+}
+
+function historyFor(shared: SharedMeasured, local?: MeasuredKeyword) {
+  if (shared.monthlySeries === undefined && local) {
+    return {
+      monthlySeries: local.monthlySeries ?? null,
+      latestMonth: local.latestMonth ?? null,
+      recentAverage: local.recentAverage ?? null,
+      recentMissingMonths: local.recentMissingMonths ?? null,
+    };
+  }
+  return {
+    monthlySeries: shared.monthlySeries ?? null,
+    latestMonth: shared.latestMonth ?? null,
+    recentAverage: shared.recentAverage ?? null,
+    recentMissingMonths: shared.recentMissingMonths ?? null,
+  };
+}
+
 function nullableNumber(value: unknown): number | null | undefined {
   if (value == null) return null;
   if (typeof value === "number" && Number.isFinite(value)) return value;
@@ -169,6 +213,7 @@ function parseMeasured(raw: unknown): SharedMeasured | null {
     marketId,
     keyword,
     monthlySearches,
+    ...parseHistory(raw as object),
     competition: competition || null,
     bidLow,
     bidHigh,
@@ -248,6 +293,7 @@ function applyMeasured(local: MeasuredKeyword[], incoming: SharedMeasured[]) {
         id,
         keyword: shared.keyword,
         monthlySearches: shared.monthlySearches,
+        ...historyFor(shared),
         competition: shared.competition,
         bidLow: shared.bidLow,
         bidHigh: shared.bidHigh,
@@ -275,6 +321,7 @@ function applyMeasured(local: MeasuredKeyword[], incoming: SharedMeasured[]) {
       ...target.row,
       keyword: shared.keyword,
       monthlySearches: shared.monthlySearches,
+      ...historyFor(shared, target.row),
       competition: shared.competition,
       bidLow: shared.bidLow,
       bidHigh: shared.bidHigh,

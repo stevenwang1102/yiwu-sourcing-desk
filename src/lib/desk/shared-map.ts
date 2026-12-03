@@ -1,4 +1,4 @@
-import { dfsMeasuredSource, measuredNote } from "../dfs/measured-save";
+import { dfsMeasuredSource, measuredNote, measuredVolumeHistory } from "../dfs/measured-save";
 import { observationsFromSerp } from "../dfs/serp-save";
 import type { DfsLookupResponse, DfsSerpResponse } from "../dfs/types";
 import { matchProductId } from "../match-product";
@@ -25,10 +25,15 @@ export function measuredFromVolume(response: DfsLookupResponse): SharedMeasured[
   for (const row of response.rows) {
     const keyword = row.keyword.trim();
     if (!keyword) continue;
+    const history = measuredVolumeHistory(row.volumeWindow);
     rows.push({
       marketId: response.marketId,
       keyword,
       monthlySearches: keepNumber(row.monthlySearches),
+      monthlySeries: history.monthlySeries,
+      latestMonth: history.latestMonth,
+      recentAverage: history.recentAverage,
+      recentMissingMonths: history.recentMissingMonths,
       competition: row.competition,
       bidLow: keepNumber(row.bidLow),
       bidHigh: keepNumber(row.bidHigh),

@@ -10,6 +10,7 @@ import { gradeLabel, signedPct } from "@/lib/format";
 import { INTENT_MAP, INTENTS, keywordRows, sampleSerp, serpVerdict } from "@/lib/keywords";
 import { EMPTY_CATEGORY_COPY, categoryLabel, isBuiltinCategory } from "@/lib/categories";
 import { MARKET_MAP } from "@/lib/markets";
+import { historyCaption } from "@/lib/dfs/volume-window";
 import { assignCustomerPhrase } from "@/lib/keyword-origin";
 import { normalizeKeyword, parseKeywordPaste } from "@/lib/parse-metrics";
 import { difficultyBand, inquiryEstimate, scoreProduct } from "@/lib/scoring";
@@ -157,6 +158,7 @@ export function ProductScreen() {
                 const hit = measuredMap.get(normalizeKeyword(row.keyword));
                 const sv = hit?.monthlySearches ?? row.sampleSv;
                 const svKind = hit?.monthlySearches != null ? "measured" : row.sampleSv == null ? "unknown" : "sample";
+                const caption = hit ? historyCaption(hit) : null;
                 return (
                   <tr key={row.keyword} className="border-b last:border-0">
                     <td className="py-2 pr-2">
@@ -164,7 +166,10 @@ export function ProductScreen() {
                       {hit ? <span className="mt-0.5 block text-[11px] text-muted-foreground">{hit.source}</span> : null}
                     </td>
                     <td className="py-2 pr-2">{INTENT_MAP[row.intent].name}</td>
-                    <td className="py-2 pr-2"><span className="mr-1">{sv ?? "—"}</span><ProvBadge kind={svKind} /></td>
+                    <td className="py-2 pr-2">
+                      <span className="mr-1">{sv ?? "—"}</span><ProvBadge kind={svKind} />
+                      {caption ? <span className="mt-1 block text-[11px] leading-4 text-muted-foreground">{caption}</span> : null}
+                    </td>
                     <td className="py-2 pr-2">{row.sampleKd ?? "未知"} <ProvBadge kind={row.sampleKd == null ? "unknown" : "sample"} /></td>
                     <td className="py-2 pr-2">
                       {hit?.cpc != null ? (
@@ -193,15 +198,19 @@ export function ProductScreen() {
             <ul className="space-y-1 text-sm">
               {state.measured
                 .filter((row) => row.productId === product.id && !rows.some((item) => normalizeKeyword(item.keyword) === normalizeKeyword(row.keyword)))
-                .map((row) => (
+                .map((row) => {
+                  const caption = historyCaption(row);
+                  return (
                   <li key={row.id}>
-                    {row.keyword} · {row.source} · 月搜索 {row.monthlySearches ?? "未知"}
+                    {row.keyword} · {row.source} · 月均 {row.monthlySearches ?? "未知"}
+                    {caption ? ` · ${caption}` : ""}
                     {row.cpc != null ? ` · CPC $${row.cpc}` : ""}
                     {row.trendIndex != null ? ` · 热度 ${row.trendIndex}` : ""}
                     {row.bidLow != null || row.bidHigh != null ? ` · 出价 ${row.bidLow ?? "—"}–${row.bidHigh ?? "—"}` : ""}
                     {" "}<ProvBadge kind="measured" />
                   </li>
-                ))}
+                  );
+                })}
             </ul>
           </div>
         ) : null}
