@@ -6,18 +6,22 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { BROWSER_CACHE_TTL_MS, DFS_LANGUAGES, DFS_MARKETS, DFS_MODES, dfsMarketNotice, presetForDesk, type DfsMode } from "@/lib/dfs/constants";
-import { dfsMeasuredSource, measuredNote, measuredVolumeHistory } from "@/lib/dfs/measured-save";
-import { getDfsSession, getServerDfsSession, sessionFromLookup, subscribeDfsSession, writeDfsSession } from "@/lib/dfs/session";
+import { autoWriteConfirmation, measuredDraftsFromLookup, shouldAutoWriteLookup } from "@/lib/dfs/library-write";
+import { getDfsSession, getServerDfsSession, subscribeDfsSession, writeDfsSession } from "@/lib/dfs/session";
 import type { DfsAccountResponse, DfsKeywordRow, DfsLookupResponse, DfsPublicError } from "@/lib/dfs/types";
 import { parseLookupInput } from "@/lib/dfs/validate";
 import { missingMonthsCopy, monthStamp, volumeWindowOf } from "@/lib/dfs/volume-window";
 import { assignCustomerPhrase } from "@/lib/keyword-origin";
-import { matchProductId } from "@/lib/match-product";
 import { useStore } from "@/lib/storage";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 
 const BROWSER_REUSE_NOTE = "这次用的是本浏览器 24 小时内相同条件的结果，没有再次请求 DataForSEO，因此没有再扣查询费。";
+
+function browserCacheFresh(savedAtIso: string) {
+  const savedAt = Date.parse(savedAtIso);
+  return Number.isFinite(savedAt) && Date.now() - savedAt < BROWSER_CACHE_TTL_MS;
+}
 
 function formatUsd(value: number) {
   return `$${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
@@ -31,7 +35,7 @@ function metricText(value: number | null, asked: boolean, format: (value: number
 
 export function DfsPanel({ initialKeyword, initialMarket }: { initialKeyword: string; initialMarket: string }) {
   const preset = presetForDesk(initialMarket);
-  const { addMeasured, state } = useStore();
+  const { saveDfsMeasured, state } = useStore();
   const [text, setText] = useState(initialKeyword);
   const [marketId, setMarketId] = useState<string>(preset?.id ?? "unset");
   const [languageCode, setLanguageCode] = useState<string>(preset?.languageCode ?? "");
@@ -107,8 +111,7 @@ export function DfsPanel({ initialKeyword, initialMarket }: { initialKeyword: st
       return;
     }
     const current = getDfsSession();
-    const savedAt = current ? Date.parse(current.savedAt) : Number.NaN;
-    if (!refresh && current && current.response.cacheKey === parsed.value.cacheKey && Number.isFinite(savedAt) && Date.now() - savedAt < BROWSER_CACHE_TTL_MS) {
+    if (!refresh && current && current.response.cacheKey === parsed.value.cacheKey && browserCacheFresh(current.savedAt)) {
       const response: DfsLookupResponse = {
         ...current.response,
         reused: true,
@@ -118,7 +121,7 @@ export function DfsPanel({ initialKeyword, initialMarket }: { initialKeyword: st
         message: `${BROWSER_REUSE_NOTE}${current.baseMessage}`,
       };
       remember(response, current.baseMessage, current.savedAt);
-      setStatusText(BROWSER_REUSE_NOTE);
+      setStatusText(finishStatus(BROWSER_REUSE_NOTE, response));
       return;
     }
     setRunning(true);
@@ -135,7 +138,7 @@ export function DfsPanel({ initialKeyword, initialMarket }: { initialKeyword: st
         return;
       }
       remember(body, body.message, body.fetchedAt);
-      setStatusText(body.reuseNote ?? body.message);
+      setStatusText(finishStatus(body.reuseNote ?? body.message, body));
       if (body.charged) void refreshAccount(true);
     } catch {
       setStatusText("浏览器没有送到查询接口。请再试一次。如果刚才那次其实已经受理，相同条件短时间内再点可能被算作重复任务。");
@@ -144,37 +147,40 @@ export function DfsPanel({ initialKeyword, initialMarket }: { initialKeyword: st
     }
   }
 
+  function writeLookup(response: DfsLookupResponse) {
+    const drafts = measuredDraftsFromLookup(response);
+    if (!drafts.length) return null;
+    return saveDfsMeasured(drafts, state.assignCustomerId);
+  }
+
+  function finishStatus(base: string, response: DfsLookupResponse) {
+    if (!shouldAutoWriteLookup("search", { ok: true, mode: response.mode, rowCount: response.rows.length })) return base;
+    const counts = writeLookup(response);
+    const line = autoWriteConfirmation(counts ?? { added: 0, updated: 0 }, response.rows.length);
+    if (!line) return base;
+    if (counts && (counts.added || counts.updated)) toast.success(line);
+    return `${base}${line}`;
+  }
+
   function saveRows() {
     const rows = visibleRows;
     if (!session || !rows.length) {
       toast.error("当前列表没有可写入的词。");
       return;
     }
-    const capped = rows.slice(0, 200);
-    addMeasured(capped.map((row) => ({
-      keyword: row.keyword,
-      monthlySearches: row.monthlySearches,
-      ...measuredVolumeHistory(row.volumeWindow),
-      competition: row.competition,
-      bidLow: row.bidLow,
-      bidHigh: row.bidHigh,
-      bidCurrency: row.bidCurrency,
-      trendIndex: row.trendIndex,
-      cpc: row.cpc,
-      source: dfsMeasuredSource(session.response.modeLabel),
-      origin: "dataforseo",
-      customerId: state.assignCustomerId,
-      productId: matchProductId(row.keyword),
-      note: measuredNote({
-        channel: session.response.channel,
-        roleLabel: row.roleLabel,
-        languageLabel: session.response.languageLabel,
-        locationLabel: session.response.locationLabel,
-        competitionIndex: row.competitionIndex,
-        rowNote: row.note,
-      }),
-    })));
-    toast.success(`已写入 ${capped.length} 条实测。来源 DataForSEO，客户 ${assignCustomerPhrase(state.customers, state.assignCustomerId)}。`);
+    const counts = writeLookup({ ...session.response, rows: rows.slice(0, 200) });
+    if (!counts) {
+      toast.error("当前列表没有可写入的词。");
+      return;
+    }
+    if (counts.added || counts.updated) {
+      const parts: string[] = [];
+      if (counts.added) parts.push(`写入 ${counts.added} 条`);
+      if (counts.updated) parts.push(`更新 ${counts.updated} 条`);
+      toast.success(`已${parts.join("，")}。来源 DataForSEO，客户 ${assignCustomerPhrase(state.customers, state.assignCustomerId)}。`);
+      return;
+    }
+    toast.success(`这 ${Math.min(rows.length, 200)} 条已在实测词表，没有重复写入。`);
   }
 
   const spec = DFS_MODES.find((item) => item.id === mode) ?? DFS_MODES[0];
@@ -192,7 +198,7 @@ export function DfsPanel({ initialKeyword, initialMarket }: { initialKeyword: st
     <Card id="dataforseo" className="scroll-mt-24 p-4">
       <SectionTitle title="DataForSEO 检索" action={<ProvBadge kind={result?.rows.length ? "measured" : "unknown"} />} />
       <p className="text-sm leading-6 text-muted-foreground">
-        选一种查询，填写关键词，再点「开始检索」。打开本页只核对账户是否配好、余额和价目，不会创建关键字任务，也不会查询搜索结果。默认只做一次搜索量查询。相同条件如果本浏览器或服务器刚查过，会直接用那份结果并写明，不再次扣费。返回的数字标为实测，来源是 DataForSEO；没返回的保持未知。搜索结果在下面另一张卡片，同样要点「开始检索」才会查。
+        选一种查询，填写关键词，再点「开始检索」。打开本页只核对账户是否配好、余额和价目，不会创建关键字任务，也不会查询搜索结果。默认只做一次搜索量查询。相同条件如果本浏览器或服务器刚查过，会直接用那份结果并写明，不再次扣费。查到搜索量、建议词或相关词后，有结果就自动写入实测词表，选品大盘按当前市场读取。趋势热度不会写成月搜索量。打开本页如果只是留下上次的表，不会因此再写一次。返回的数字标为实测，来源是 DataForSEO；没返回的保持未知。搜索结果在下面另一张卡片，同样要点「开始检索」才会查。
       </p>
       <div className="mt-3 space-y-3">
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
@@ -275,7 +281,7 @@ export function DfsPanel({ initialKeyword, initialMarket }: { initialKeyword: st
         ) : null}
         {account && !account.ok ? <p>{account.message}</p> : null}
         <p>{statusText}</p>
-        {session ? <p>下面如果有表，是本浏览器留下的上次结果。打开页面没有为了显示它再向 DataForSEO 查词。</p> : null}
+        {session ? <p>下面如果有表，是本浏览器留下的上次结果。打开页面没有为了显示它再向 DataForSEO 查词，也不会把它再写入实测词表。</p> : null}
       </div>
       {result ? (
         <div className="mt-4 space-y-3">
@@ -298,7 +304,7 @@ export function DfsPanel({ initialKeyword, initialMarket }: { initialKeyword: st
             <Input className="max-w-xs" value={filter} placeholder="在当前结果里筛词" onChange={(event) => setFilter(event.target.value)} />
             <Button size="sm" onClick={saveRows}>写入当前列表到实测词表</Button>
           </div>
-          <p className="text-xs text-muted-foreground">写入关键词库后，单品页能对上的词会用实测盖住示例。来源写成 DataForSEO，客户归到 {assignCustomerPhrase(state.customers, state.assignCustomerId)}。</p>
+          <p className="text-xs text-muted-foreground">有结果时已经自动写入。这个按钮只是再写一次当前列表，已经在词表里的不会重复加行。来源写成 DataForSEO，客户归到 {assignCustomerPhrase(state.customers, state.assignCustomerId)}。单品页能对上的词会用实测盖住示例。</p>
           {visibleRows.length ? (
             <div className="overflow-x-auto">
               <table className={`w-full text-left text-sm ${asksVolume ? "min-w-[1180px]" : "min-w-[860px]"}`}>

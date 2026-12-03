@@ -15,7 +15,7 @@ import {
   type CategoryChange,
 } from "./categories";
 import { normalizeFxRate } from "./format";
-import { mergeSharedDesk, parseSharedDesk, type SharedMergeCounts } from "./desk/shared-merge";
+import { mergeMeasuredKeywords, mergeSharedDesk, parseSharedDesk, type MeasuredWriteCounts, type SharedMeasured, type SharedMergeCounts } from "./desk/shared-merge";
 import { isKeywordOrigin, normalizeCustomers, normalizeMeasured, originLabel } from "./keyword-origin";
 import { recommendFor, toStored } from "./recommend";
 import { LEGACY_PRODUCT_NAME_ZH } from "./brand";
@@ -164,6 +164,8 @@ interface StoreValue {
   removeCustomer: (id: string) => void;
   setAssignCustomer: (id: string | null) => void;
   addMeasured: (rows: Omit<MeasuredKeyword, "id" | "pastedAt">[]) => void;
+  /** Idempotent DataForSEO save. Same keyword, market, and mode do not duplicate. */
+  saveDfsMeasured: (rows: SharedMeasured[], customerId: string | null) => MeasuredWriteCounts;
   updateMeasured: (id: string, patch: Partial<Pick<MeasuredKeyword, "customerId" | "origin" | "keyword">>) => void;
   removeMeasured: (id: string) => void;
   addSerp: (rows: Omit<SerpRow, "id" | "pastedAt">[]) => void;
@@ -361,6 +363,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             ],
           };
         }),
+      saveDfsMeasured: (rows, customerId) => {
+        let counts: MeasuredWriteCounts = { added: 0, updated: 0, kept: 0 };
+        patch((prev) => {
+          const allowed = customerId && prev.customers.some((item) => item.id === customerId) ? customerId : null;
+          const merged = mergeMeasuredKeywords(prev.measured, rows, allowed);
+          counts = merged.counts;
+          return merged.changed ? { ...prev, measured: merged.rows } : prev;
+        });
+        return counts;
+      },
       updateMeasured: (id, next) =>
         patch((prev) => ({
           ...prev,

@@ -93,7 +93,7 @@ export function DataScreen() {
         <p className="text-xs tracking-[0.16em] text-muted-foreground uppercase">Data desk</p>
         <h1 className="mt-1 text-2xl font-semibold tracking-tight">数据工位</h1>
         <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
-          关键词库是这张实测词表，可以按客户和来源筛选。下面用 AnswerThePublic 查疑问句，用 DataForSEO 查搜索量、建议词、相关词和趋势热度，或手动获取当次 Google 搜索结果。也可以把关键字规划师、Trends 或当次搜索结果贴进来。写入时来源自动带上对应工具，客户用词库里的「新写入归到」。只有查到或贴上来的才标实测，空着的保持未知，返回 0 仍显示 0。目录里原来的数字继续标示例。打开页面不会创建检索，也不会扣关键字或搜索结果的查询费。刷新本页会并入服务器上已有的共享实测和当次搜索观察，不用再点「写入当前列表到实测词表」。设置、类目、案例和其他词留在这台浏览器里。本地记录如果更新，不会被更早的共享结果盖掉。
+          关键词库是这张实测词表，可以按客户和来源筛选。下面用 AnswerThePublic 查疑问句，用 DataForSEO 查搜索量、建议词、相关词和趋势热度，或手动获取当次 Google 搜索结果。也可以把关键字规划师、Trends 或当次搜索结果贴进来。写入时来源自动带上对应工具，客户用词库里的「新写入归到」，没有选定客户就留空。只有查到或贴上来的才标实测，空着的保持未知，返回 0 仍显示 0。目录里原来的数字继续标示例。打开页面不会创建检索，也不会扣关键字或搜索结果的查询费，留下的旧表也不会自动再写入。搜索量、建议词或相关词一旦这次查到有结果，会自动写入实测词表，选品大盘按当前市场读取；趋势热度不会当成月搜索量。按钮仍可再点，已经写入的不会重复加行。刷新本页会并入服务器上已有的共享实测和当次搜索观察。设置、类目、案例和其他词留在这台浏览器里。本地记录如果更新，不会被更早的共享结果盖掉。
         </p>
         {syncLine ? <p className="mt-2 text-xs leading-5 text-muted-foreground">{syncLine}</p> : null}
       </div>

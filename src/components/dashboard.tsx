@@ -1,6 +1,7 @@
 "use client";
 
 import { GradeMark, MoneyRange, ProvBadge, SectionTitle } from "@/components/bits";
+import { MeasuredDashboard } from "@/components/measured-dashboard";
 import { OpportunityMatrix } from "@/components/matrix";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -9,6 +10,7 @@ import { formatInt, gradeLabel, signedPct } from "@/lib/format";
 import { EMPTY_CATEGORY_COPY, categoryLabel, categoryRecords, enabledCategories } from "@/lib/categories";
 import { CATEGORIES, MARKET_MAP, MARKETS } from "@/lib/markets";
 import { BUDGET_FORMULA, INQUIRY_FORMULA, SCORE_FORMULA } from "@/lib/sources";
+import { libraryDashboard } from "@/lib/dashboard-library";
 import { difficultyBand, inquiryEstimate, median, scoreProduct, tradeFit, weightedIntent } from "@/lib/scoring";
 import { useStore } from "@/lib/storage";
 import { toast } from "sonner";
@@ -18,11 +20,18 @@ import { useMemo, useState } from "react";
 type SortKey = "index" | "sv" | "kd" | "cpc" | "trend" | "moq";
 
 export function Dashboard() {
-  const { settings, workspace, toggleCompare, setReportProducts } = useStore();
+  const { settings, workspace, state, toggleCompare, setReportProducts } = useStore();
   const [sort, setSort] = useState<SortKey>("index");
   const [desc, setDesc] = useState(true);
   const enabled = PRODUCTS.filter((product) => settings.categories.includes(product.category));
   const scoped = enabled.filter((product) => workspace.category === "all" || product.category === workspace.category);
+  const measuredView = libraryDashboard({
+    measured: state.measured,
+    market: workspace.market,
+    category: workspace.category,
+    products: enabled,
+    settings,
+  });
   const ranked = useMemo(() => {
     const rows = scoped.map((product) => ({ product, scored: scoreProduct(product, workspace.market) }));
     const value = (row: (typeof rows)[number]) => {
@@ -78,6 +87,22 @@ export function Dashboard() {
       return;
     }
     toggleCompare(id);
+  }
+
+  if (measuredView.active) {
+    return (
+      <MeasuredDashboard
+        view={measuredView}
+        settings={settings}
+        marketName={MARKET_MAP[workspace.market].name}
+        scopeText={scopeText}
+        marketNote={MARKET_MAP[workspace.market].note}
+        selectedMarket={workspace.market}
+        compareIds={workspace.compareIds}
+        onCompare={addCompare}
+        onReport={(ids) => setReportProducts(ids, null)}
+      />
+    );
   }
 
   return (
