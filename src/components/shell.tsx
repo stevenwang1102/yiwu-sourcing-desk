@@ -4,8 +4,9 @@ import { BrandLockup } from "@/components/brand-lockup";
 import { FieldSelect, LinkButton, ProvBadge } from "@/components/bits";
 import { Button } from "@/components/ui/button";
 import { enabledCategories } from "@/lib/categories";
+import { libraryDashboard } from "@/lib/dashboard-library";
+import { PRODUCTS } from "@/lib/catalog";
 import { MARKETS } from "@/lib/markets";
-import { keywordStatus } from "@/lib/keyword-origin";
 import { useStore } from "@/lib/storage";
 import { cn } from "cn";
 import { BarChart3, FileText, FlaskConical, Menu, Moon, Settings, Sparkles, Sun, Table2, X } from "lucide-react";
@@ -30,7 +31,13 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const markets = MARKETS.filter((item) => settings.markets.includes(item.id));
   const categories = enabledCategories(settings);
-  const measured = state.measured.filter((row) => keywordStatus(row) === "measured").length;
+  const measured = libraryDashboard({
+    measured: state.measured,
+    market: workspace.market,
+    category: workspace.category,
+    products: PRODUCTS.filter((product) => settings.categories.includes(product.category)),
+    settings,
+  }).keywordCount;
   const libraryCount = state.measured.length;
 
   const nav = (
@@ -112,10 +119,14 @@ export function Shell({ children }: { children: React.ReactNode }) {
                   对比 {workspace.compareIds.length}
                 </LinkButton>
               ) : null}
-              <span className="hidden items-center gap-1 md:flex" suppressHydrationWarning>
+              <span className="flex items-center gap-1" suppressHydrationWarning>
                 <ProvBadge kind={measured ? "measured" : libraryCount ? "unknown" : "sample"} suppressHydrationWarning />
                 <span className="text-xs text-muted-foreground" suppressHydrationWarning>
-                  {measured ? `${measured} 条实测词` : libraryCount ? `词库 ${libraryCount} 条` : "尚无实测"}
+                  {measured
+                    ? `${workspace.category === "all" ? "本市场" : "本类目"} ${measured} 条实测词`
+                    : libraryCount
+                      ? `${workspace.category === "all" ? "本市场" : "本类目"}尚无实测`
+                      : "尚无实测"}
                 </span>
               </span>
               <Button

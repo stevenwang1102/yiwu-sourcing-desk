@@ -10,6 +10,10 @@ const MARKET_PHRASES = [...DFS_MARKETS]
   .map((item) => ({ id: item.id, phrase: `${item.languageLabel} / ${item.locationLabel}` }))
   .sort((a, b) => b.phrase.length - a.phrase.length);
 
+const LOCATION_MARKERS = [...DFS_MARKETS]
+  .map((item) => ({ id: item.id, marker: ` / ${item.locationLabel}` }))
+  .sort((a, b) => b.marker.length - a.marker.length);
+
 /**
  * Merge rule for the shared measured batch.
  *
@@ -17,8 +21,11 @@ const MARKET_PHRASES = [...DFS_MARKETS]
  * among DataForSEO volume rows. Volume means the source contains 「搜索量」,
  * or the source is no longer mode-specific and the note still has the channel
  * 「Google Ads 搜索量」. A trends, ideas, or related row for the same keyword
- * is a different record. Market on a local row is the 「语言 / 地区」 segment
- * the data desk already writes into the note, such as 「英语 / 美国」.
+ * is a different record: those match on normalized keyword, market, and the
+ * exact source string, and they never replace a volume row. Market on a local
+ * row is the 「语言 / 地区」 segment the data desk writes into the note, such
+ * as 「英语 / 美国」. If the language was changed, 「 / 地区」 still identifies
+ * the market, so an English query for Spain stays Spain.
  *
  * A SERP row is identified by normalized keyword + position + the exact URL.
  * Empty ranks are not part of the payload, so they stay unwritten.
@@ -90,7 +97,8 @@ export interface SharedMergeCounts {
 
 export function marketIdFromNote(note: string) {
   const found = MARKET_PHRASES.find((item) => note.includes(item.phrase));
-  return found?.id ?? null;
+  if (found) return found.id;
+  return LOCATION_MARKERS.find((item) => note.includes(item.marker))?.id ?? null;
 }
 
 export function isSharedVolumeRow(row: { origin: string; source: string; note: string }) {
@@ -119,6 +127,16 @@ function sameVolumeIdentity(local: MeasuredKeyword, shared: SharedMeasured) {
   if (local.origin !== shared.origin) return false;
   if (normalizeKeyword(local.keyword) !== normalizeKeyword(shared.keyword)) return false;
   return marketIdFromNote(local.note) === shared.marketId;
+}
+
+/** Volume rows stay on the volume identity. Other DataForSEO modes match their own source. */
+function sameMeasuredIdentity(local: MeasuredKeyword, shared: SharedMeasured) {
+  if (sameVolumeIdentity(local, shared)) return true;
+  if (local.origin !== "dataforseo" || shared.origin !== "dataforseo") return false;
+  if (isSharedVolumeRow(local) || isSharedVolumeRow(shared)) return false;
+  if (normalizeKeyword(local.keyword) !== normalizeKeyword(shared.keyword)) return false;
+  if (marketIdFromNote(local.note) !== shared.marketId) return false;
+  return local.source === shared.source;
 }
 
 function serpIdentity(row: { keyword: string; position: number; url: string }) {
@@ -274,7 +292,32 @@ export function parseSharedDesk(raw: unknown): SharedDeskPayload | null {
   return { ok: true, measured, serp };
 }
 
-function applyMeasured(local: MeasuredKeyword[], incoming: SharedMeasured[]) {
+export interface MeasuredWriteCounts {
+  added: number;
+  updated: number;
+  kept: number;
+}
+
+/**
+ * Insert or update measured rows.
+ * A new row may take `customerId` when the desk already has that buyer selected.
+ * An update keeps the customer already on the local row. Passing null leaves it unset.
+ */
+export function mergeMeasuredKeywords(
+  local: MeasuredKeyword[],
+  incoming: SharedMeasured[],
+  customerId: string | null = null,
+) {
+  const applied = applyMeasured(local, incoming, customerId);
+  const counts: MeasuredWriteCounts = { added: applied.added, updated: applied.updated, kept: applied.kept };
+  return {
+    rows: applied.rows,
+    counts,
+    changed: counts.added + counts.updated > 0,
+  };
+}
+
+function applyMeasured(local: MeasuredKeyword[], incoming: SharedMeasured[], customerId: string | null = null) {
   const next = local.slice();
   const added: MeasuredKeyword[] = [];
   const used = new Set(local.map((row) => row.id));
@@ -282,10 +325,10 @@ function applyMeasured(local: MeasuredKeyword[], incoming: SharedMeasured[]) {
   for (const shared of incoming) {
     const pool: { where: "added" | "local"; index: number; row: MeasuredKeyword }[] = [];
     added.forEach((row, index) => {
-      if (sameVolumeIdentity(row, shared)) pool.push({ where: "added", index, row });
+      if (sameMeasuredIdentity(row, shared)) pool.push({ where: "added", index, row });
     });
     next.forEach((row, index) => {
-      if (sameVolumeIdentity(row, shared)) pool.push({ where: "local", index, row });
+      if (sameMeasuredIdentity(row, shared)) pool.push({ where: "local", index, row });
     });
     if (!pool.length) {
       const id = uniqueId(`kw-shared-${shared.marketId.toLowerCase()}-${slug(shared.keyword)}`, used);
@@ -303,7 +346,7 @@ function applyMeasured(local: MeasuredKeyword[], incoming: SharedMeasured[]) {
         atpBucket: null,
         source: shared.source,
         origin: shared.origin,
-        customerId: null,
+        customerId,
         pastedAt: shared.pastedAt,
         productId: shared.productId,
         note: shared.note,
