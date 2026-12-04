@@ -50,7 +50,7 @@ export function Dashboard() {
     : Boolean(categoryMeta && !categoryMeta.builtin);
   const scopeText = workspace.category === "all"
     ? enabledRows.length === CATEGORIES.length && enabledRows.every((item) => item.builtin)
-      ? "五个类目一起看"
+      ? "二十四个类目一起看"
       : `已启用的 ${enabledRows.length} 个类目一起看`
     : categoryLabel(settings, workspace.category);
 
@@ -106,7 +106,7 @@ export function Dashboard() {
           onCompare={addCompare}
           compared={workspace.compareIds}
           labels={Object.fromEntries(CATEGORIES.map((item) => [item.id, categoryLabel(settings, item.id)]))}
-          emptyNote={customScope ? EMPTY_CATEGORY_COPY : undefined}
+          emptyNote={customScope || (categoryMeta != null && !PRODUCTS.some((product) => product.category === categoryMeta.id)) ? EMPTY_CATEGORY_COPY : undefined}
         />
       </Card>
 
@@ -214,16 +214,12 @@ export function Dashboard() {
         </Card>
         <Card className="p-4">
           <SectionTitle kicker="Competition" title="竞争结构" action={<ProvBadge kind="sample" />} />
-          {categoryMeta?.compete ? <Compete share={categoryMeta.compete} note={categoryMeta.competeNote ?? ""} /> : categoryMeta ? (
-            <p className="text-sm leading-6 text-muted-foreground">{EMPTY_CATEGORY_COPY}</p>
-          ) : (
+          {categoryMeta ? <CompeteBlock item={categoryMeta} /> : (
             <div className="space-y-3">
               {enabledRows.map((item) => (
                 <div key={item.id}>
                   <p className="mb-1 text-sm font-medium">{item.name}</p>
-                  {item.compete ? <Compete share={item.compete} note={item.competeNote ?? ""} compact /> : (
-                    <p className="text-xs leading-5 text-muted-foreground">没有示例竞争结构。搜索量和 CPC 保持未知。</p>
-                  )}
+                  <CompeteBlock item={item} compact />
                 </div>
               ))}
             </div>
@@ -253,6 +249,15 @@ function Kpi({ name, value, unit, tag, foot }: { name: string; value: string; un
       <p className="text-xs leading-5 text-muted-foreground">{foot}</p>
     </Card>
   );
+}
+
+function CompeteBlock({ item, compact }: { item: { id: string; compete?: { label: string; value: number }[]; competeNote?: string }; compact?: boolean }) {
+  if (item.compete && item.compete.length > 0) return <Compete share={item.compete} note={item.competeNote ?? ""} compact={compact} />;
+  const hasProducts = PRODUCTS.some((product) => product.category === item.id);
+  if (!hasProducts) {
+    return <p className={compact ? "text-xs leading-5 text-muted-foreground" : "text-sm leading-6 text-muted-foreground"}>{EMPTY_CATEGORY_COPY}</p>;
+  }
+  return <p className={compact ? "text-xs leading-5 text-muted-foreground" : "text-sm leading-6 text-muted-foreground"}>没有示例竞争结构。旧五个类目的占比不套用到这个类目上。</p>;
 }
 
 function Compete({ share, note, compact }: { share: { label: string; value: number }[]; note: string; compact?: boolean }) {

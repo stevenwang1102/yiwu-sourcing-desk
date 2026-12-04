@@ -6,9 +6,8 @@ import { clearDfsSession } from "./dfs/session";
 import { clearDfsSerpSession } from "./dfs/serp-session";
 import {
   addCustomCategory,
-  normalizeCategoryNames,
-  normalizeCustomCategories,
-  normalizeEnabledCategories,
+  migrateCategoryId,
+  migrateSavedCategoryState,
   normalizeWorkspaceCategory,
   removeCustomCategory,
   renameCategory as renameStoredCategory,
@@ -20,7 +19,7 @@ import { mergeSharedDesk, parseSharedDesk, type SharedMergeCounts } from "./desk
 import { isKeywordOrigin, normalizeCustomers, normalizeMeasured, originLabel } from "./keyword-origin";
 import { recommendFor, toStored } from "./recommend";
 import { LEGACY_PRODUCT_NAME_ZH } from "./brand";
-import { DEFAULT_SETTINGS, mergeSavedMarkets } from "./markets";
+import { DEFAULT_SETTINGS, coerceMarket, mergeSavedMarkets } from "./markets";
 import type {
   AppState,
   CheckState,
@@ -41,7 +40,7 @@ const SEED_INQUIRY: Inquiry = {
   title: "示例询盘 · 美国节日搞怪小礼品",
   customer: "示例客户（礼品公司）",
   market: "US",
-  category: "funny",
+  category: "seasonal",
   requirements: "美国礼品公司，想找圣诞还能出的搞怪小礼品，零售大约 15 美元，希望 FOB 在 3 美元以内，能贴牌，不要带复杂电子医疗宣称。",
   priceMin: 0.8,
   priceMax: 3,
@@ -91,6 +90,10 @@ function migrateCompanyName(saved: unknown) {
   return saved;
 }
 
+function migrateInquiry<T extends { category: string }>(inquiry: T): T {
+  return { ...inquiry, category: migrateCategoryId(inquiry.category) };
+}
+
 function mergeState(raw: unknown): AppState {
   const base = seedState();
   if (!raw || typeof raw !== "object") return base;
@@ -98,9 +101,18 @@ function mergeState(raw: unknown): AppState {
   const customers = normalizeCustomers(data.customers);
   const customerIds = new Set(customers.map((item) => item.id));
   const assignCustomerId = typeof data.assignCustomerId === "string" && customerIds.has(data.assignCustomerId) ? data.assignCustomerId : null;
-  const customCategories = normalizeCustomCategories(data.settings?.customCategories);
-  const categories = normalizeEnabledCategories(data.settings?.categories, customCategories);
+  const savedCategories = migrateSavedCategoryState({
+    categories: data.settings?.categories,
+    categoryNames: data.settings?.categoryNames,
+    customCategories: data.settings?.customCategories,
+  });
+  const markets = mergeSavedMarkets(data.settings?.markets);
+  const defaultMarket = coerceMarket(data.settings?.defaultMarket, markets);
   const savedWorkspace = { ...base.workspace, ...(data.workspace ?? {}) };
+  const inquiries = Array.isArray(data.inquiries) ? data.inquiries.map((item) => migrateInquiry(item)) : base.inquiries;
+  const cases = Array.isArray(data.cases)
+    ? data.cases.map((item) => ({ ...item, inquiry: migrateInquiry(item.inquiry) }))
+    : base.cases;
   return {
     ...base,
     ...data,
@@ -108,19 +120,21 @@ function mergeState(raw: unknown): AppState {
     settings: {
       ...base.settings,
       ...(data.settings ?? {}),
-      markets: mergeSavedMarkets(data.settings?.markets),
+      markets,
+      defaultMarket,
       companyName: migrateCompanyName(data.settings?.companyName),
-      customCategories,
-      categoryNames: normalizeCategoryNames(data.settings?.categoryNames),
-      categories,
+      customCategories: savedCategories.customCategories,
+      categoryNames: savedCategories.categoryNames,
+      categories: savedCategories.categories,
       fxUsdCny: normalizeFxRate(data.settings?.fxUsdCny, DEFAULT_SETTINGS.fxUsdCny),
     },
     workspace: {
       ...savedWorkspace,
-      category: normalizeWorkspaceCategory(savedWorkspace.category, categories),
+      market: coerceMarket(savedWorkspace.market, markets),
+      category: normalizeWorkspaceCategory(migrateCategoryId(String(savedWorkspace.category ?? "all")), savedCategories.categories),
     },
-    inquiries: data.inquiries ?? base.inquiries,
-    cases: data.cases ?? base.cases,
+    inquiries,
+    cases,
     customers,
     assignCustomerId,
     measured: normalizeMeasured(data.measured, customerIds),

@@ -4,7 +4,7 @@ import { FieldSelect, ProvBadge, SectionTitle } from "@/components/bits";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { BROWSER_CACHE_TTL_MS, DFS_LANGUAGES, DFS_MARKETS, presetForDesk } from "@/lib/dfs/constants";
+import { BROWSER_CACHE_TTL_MS, DFS_LANGUAGES, DFS_MARKETS, dfsMarketNotice, presetForDesk } from "@/lib/dfs/constants";
 import { observationsFromSerp } from "@/lib/dfs/serp-save";
 import { getDfsSerpSession, getServerDfsSerpSession, subscribeDfsSerpSession, writeDfsSerpSession } from "@/lib/dfs/serp-session";
 import type { DfsAccountResponse, DfsPublicError, DfsSerpItem, DfsSerpResponse } from "@/lib/dfs/types";
@@ -35,8 +35,8 @@ export function SerpPanel({ initialKeyword, initialMarket }: { initialKeyword: s
   const preset = presetForDesk(initialMarket);
   const { addSerp } = useStore();
   const [text, setText] = useState(initialKeyword);
-  const [marketId, setMarketId] = useState<string>(preset.id);
-  const [languageCode, setLanguageCode] = useState<string>(preset.languageCode);
+  const [marketId, setMarketId] = useState<string>(preset?.id ?? "unset");
+  const [languageCode, setLanguageCode] = useState<string>(preset?.languageCode ?? "");
   const [account, setAccount] = useState<DfsAccountResponse | DfsPublicError | null>(null);
   const [checking, setChecking] = useState(true);
   const [running, setRunning] = useState(false);
@@ -195,22 +195,32 @@ export function SerpPanel({ initialKeyword, initialMarket }: { initialKeyword: s
                 const next = DFS_MARKETS.find((item) => item.id === value);
                 if (next) setLanguageCode(next.languageCode);
               }}
-              options={DFS_MARKETS.map((item) => ({ value: item.id, label: item.label }))}
+              options={[
+                ...(marketId === "unset" ? [{ value: "unset", label: "请选择市场" }] : []),
+                ...DFS_MARKETS.map((item) => ({ value: item.id, label: item.label })),
+              ]}
             />
           </label>
           <label className="space-y-1 text-sm">
             语言
-            <FieldSelect value={languageCode} onChange={setLanguageCode} options={DFS_LANGUAGES.map((item) => ({ value: item.id, label: item.label }))} />
+            {languageCode ? (
+              <FieldSelect value={languageCode} onChange={setLanguageCode} options={DFS_LANGUAGES.map((item) => ({ value: item.id, label: item.label }))} />
+            ) : (
+              <p className="text-sm text-muted-foreground">先选市场。不会默认成英语。</p>
+            )}
           </label>
         </div>
+        {dfsMarketNotice(initialMarket) ? (
+          <p className="rounded-lg border border-dashed px-3 py-2 text-sm leading-6">{dfsMarketNotice(initialMarket)}</p>
+        ) : null}
         <p className="text-xs leading-5 text-muted-foreground">
-          一次只查一个词，桌面端，深度 10。地区和语言用上面选的市场，和搜索量查询同一套代码。中东请选阿联酋或沙特。从单品页进来只会预填，不会自动查询。
+          一次只查一个词，桌面端，深度 10。地区和语言用上面选的市场，和搜索量查询同一套代码。没有对应语言时不会改成英语。从单品页进来只会预填，不会自动查询。
         </p>
         <div className="flex flex-wrap gap-2">
-          <Button disabled={!canSearch || running || !text.trim()} onClick={() => void runSearch(false)}>
+          <Button disabled={!canSearch || running || !text.trim() || marketId === "unset" || !languageCode} onClick={() => void runSearch(false)}>
             {running ? "检索中…" : "开始检索"}
           </Button>
-          <Button variant="outline" disabled={!canSearch || running || !text.trim()} onClick={() => void runSearch(true)}>
+          <Button variant="outline" disabled={!canSearch || running || !text.trim() || marketId === "unset" || !languageCode} onClick={() => void runSearch(true)}>
             重新请求（会计费）
           </Button>
           <Button variant="outline" disabled={checking} onClick={() => void refreshAccount()}>

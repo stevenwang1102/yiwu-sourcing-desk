@@ -3,17 +3,15 @@
 import { GradeMark, LinkButton, ProvBadge } from "@/components/bits";
 import { Button } from "@/components/ui/button";
 import { CATEGORY_MAP } from "@/lib/markets";
+import type { CategoryId } from "@/lib/types";
 import { demandScore, scoreProduct } from "@/lib/scoring";
 import type { MarketId, Product } from "@/lib/types";
 import { useMemo, useState } from "react";
 
-const COLOR: Record<string, string> = {
-  "3c": "#1f6f6a",
-  wellness: "#3f6b45",
-  home: "#a15c32",
-  kids: "#2c5f8a",
-  funny: "#8a4d68",
-};
+function categoryColor(id: string) {
+  if (Object.prototype.hasOwnProperty.call(CATEGORY_MAP, id)) return CATEGORY_MAP[id as CategoryId].color;
+  return "#64748b";
+}
 
 export function OpportunityMatrix({
   products,
@@ -79,7 +77,7 @@ export function OpportunityMatrix({
             const on = point.product.id === current?.product.id;
             return (
               <g key={point.product.id} onClick={() => setActive(point.product.id)} className="cursor-pointer">
-                <circle cx={cx} cy={cy} r={r} fill={COLOR[point.product.category]} opacity={on ? 1 : 0.78} stroke={on ? "var(--foreground)" : "transparent"} strokeWidth="2" />
+                <circle cx={cx} cy={cy} r={r} fill={categoryColor(point.product.category)} opacity={on ? 1 : 0.78} stroke={on ? "var(--foreground)" : "transparent"} strokeWidth="2" />
                 <title>{`${point.product.nameZh} 需求${Math.round(point.x)} 难度${Math.round(point.y)}`}</title>
               </g>
             );
@@ -88,7 +86,7 @@ export function OpportunityMatrix({
         <div className="mt-2 flex flex-wrap gap-3 text-xs">
           {[...new Set(points.map((point) => point.product.category))].map((id) => (
             <span key={id} className="inline-flex items-center gap-1">
-              <span className="size-2.5 rounded-full" style={{ background: COLOR[id] ?? "var(--muted-foreground)" }} />
+              <span className="size-2.5 rounded-full" style={{ background: categoryColor(id) }} />
               {labels?.[id] ?? CATEGORY_MAP[id as keyof typeof CATEGORY_MAP]?.name ?? id}
             </span>
           ))}

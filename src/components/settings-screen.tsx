@@ -84,7 +84,7 @@ export function SettingsScreen() {
       <Card className="p-4">
         <h2 className="font-medium">示例数据</h2>
         <p className="mt-1 text-sm leading-6 text-muted-foreground">
-          当前有 {state.cases.length} 个案例、词库 {state.measured.length} 条（其中实测 {measuredCount} 条）、{state.customers.length} 个客户、{state.serp.length} 行搜索观察。恢复示例会清掉这些录入和客户名单，清掉本浏览器里尚未写入的 AnswerThePublic、DataForSEO 词和搜索结果，并放回预置的美国礼品询盘。自加的类目会一并清掉，五个内置类目恢复原名并重新开启。
+          当前有 {state.cases.length} 个案例、词库 {state.measured.length} 条（其中实测 {measuredCount} 条）、{state.customers.length} 个客户、{state.serp.length} 行搜索观察。恢复示例会清掉这些录入和客户名单，清掉本浏览器里尚未写入的 AnswerThePublic、DataForSEO 词和搜索结果，并放回预置的美国礼品询盘。自加的类目会一并清掉，二十四个官方类目恢复原名并重新开启。
         </p>
         <Button className="mt-3" variant="destructive" onClick={() => { resetAll(); toast.success("已恢复示例数据"); }}>恢复示例并清空录入</Button>
       </Card>
@@ -148,7 +148,7 @@ function CategoryEditor() {
     <div className="mt-4 border-t pt-4">
       <h3 className="text-sm font-medium">要查询的类目</h3>
       <p className="mt-1 text-xs leading-5 text-muted-foreground">
-        五个内置类目各带 10 个示例单品，可以改显示名，也可以停用，不能删除。自加类目会进顶部筛选和按需推荐；开始时没有单品，搜索量、CPC 和竞争结构保持未知。至少留一个类目。
+        二十四个官方类目可以改显示名，也可以停用，不能删除。目录里有单品的类目会显示这些单品；没有单品的类目不填示例货，搜索量、CPC 和竞争结构保持未知。自加类目同样不填示例货。至少留一个类目。
       </p>
       <ul className="mt-3 space-y-2">
         {rows.map((row) => (

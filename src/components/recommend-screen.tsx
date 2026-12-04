@@ -32,7 +32,7 @@ const EMPTY = {
 export function RecommendScreen() {
   const { state, settings, workspace, saveCase, deleteCase, setReportProducts, setMarket } = useStore();
   const categoryOptions = enabledCategories(settings);
-  const fallbackCategory = categoryOptions.find((item) => item.id === "funny")?.id ?? categoryOptions[0]?.id ?? "funny";
+  const fallbackCategory = categoryOptions.find((item) => item.id === "seasonal")?.id ?? categoryOptions[0]?.id ?? "seasonal";
   const [form, setForm] = useState({ ...EMPTY, market: workspace.market, category: workspace.category === "all" ? fallbackCategory : workspace.category });
   const [activeCase, setActiveCase] = useState(state.cases[0]?.id ?? "");
   const activeCategory = categoryOptions.some((item) => item.id === form.category) ? form.category : fallbackCategory;

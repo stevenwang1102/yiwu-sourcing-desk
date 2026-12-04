@@ -10,6 +10,7 @@ import {
   ATP_MARKETS,
   ATP_PROVIDERS,
   ATP_REGIONS,
+  atpMarketNotice,
   bucketLabel,
   outcomeLabel,
   presetForDesk,
@@ -397,13 +398,11 @@ export function AtpPanel({ initialKeyword, initialMarket }: { initialKeyword: st
             />
           </label>
         </div>
-        {initialMarket === "KR" ? (
-          <p className="rounded-lg border border-dashed px-3 py-2 text-sm leading-6">
-            义乌洲凯选品台当前市场是韩国。AnswerThePublic 的关键词检索没有韩语，这里不会改用英语或美国代替。韩语搜索量请用下面的 DataForSEO，地区选韩国，语言选韩语。
-          </p>
+        {atpMarketNotice(initialMarket) ? (
+          <p className="rounded-lg border border-dashed px-3 py-2 text-sm leading-6">{atpMarketNotice(initialMarket)}</p>
         ) : null}
         <p className="text-xs leading-5 text-muted-foreground">
-          默认只查谷歌网页，避免一次把每个平台都扣掉。英国用 gb。中东不是单一地区，请选阿联酋或沙特。西班牙和墨西哥分开，葡萄牙和巴西分开。
+          默认只查谷歌网页，避免一次把每个平台都扣掉。英国用 gb。没有关键词检索的语言会停在这里说明，不会改成英语。西班牙和葡萄牙各自对应自己的国家，巴西用葡萄牙语但不并进葡萄牙。
           {provider === "tiktok" || provider === "instagram" || provider === "all"
             ? " TikTok 和 Instagram 只认全球流，接口会把地区改成 us；Instagram 还会把语言改成 en。"
             : ""}

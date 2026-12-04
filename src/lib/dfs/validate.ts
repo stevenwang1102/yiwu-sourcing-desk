@@ -101,7 +101,10 @@ export function parseLookupInput(raw: unknown): { ok: true; value: ParsedLookup 
   const marketId = typeof body.marketId === "string" ? body.marketId.trim() : "";
   const market = marketById(marketId);
   if (!market) {
-    return { ok: false, message: "市场不在义乌洲凯选品台已映射的范围内。中东要选阿联酋或沙特，没有单独的「中东」地区。这次没有向 DataForSEO 发请求。" };
+    const detail = marketId === "ME"
+      ? "ME 是以前的中东，不是黑山。黑山请选 MNE。"
+      : "请改用数据工位里列出的国家。";
+    return { ok: false, message: `市场不在义乌洲凯选品台已映射的范围内。${detail}这次没有向 DataForSEO 发请求。` };
   }
 
   const languageCode = typeof body.languageCode === "string" ? body.languageCode.trim().toLowerCase() : "";
@@ -173,7 +176,10 @@ export function parseSerpInput(raw: unknown): { ok: true; value: ParsedSerp } | 
   const marketId = typeof body.marketId === "string" ? body.marketId.trim() : "";
   const market = marketById(marketId);
   if (!market) {
-    return { ok: false, message: "市场不在义乌洲凯选品台已映射的范围内。中东要选阿联酋或沙特，没有单独的「中东」地区。这次没有向 DataForSEO 发请求。" };
+    const detail = marketId === "ME"
+      ? "ME 是以前的中东，不是黑山。黑山请选 MNE。"
+      : "请改用数据工位里列出的国家。";
+    return { ok: false, message: `市场不在义乌洲凯选品台已映射的范围内。${detail}这次没有向 DataForSEO 发请求。` };
   }
 
   const languageCode = typeof body.languageCode === "string" ? body.languageCode.trim().toLowerCase() : "";

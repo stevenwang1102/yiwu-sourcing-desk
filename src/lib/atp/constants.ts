@@ -1,5 +1,5 @@
-import { MARKETS } from "@/lib/markets";
-import type { MarketId } from "@/lib/types";
+import { MARKETS } from "../markets";
+import type { MarketId } from "../types";
 
 export const ATP_SESSION_KEY = "yixuan.atp.session";
 
@@ -16,58 +16,32 @@ export const ATP_PROVIDERS = [
 
 export type AtpProviderId = (typeof ATP_PROVIDERS)[number]["id"];
 
-export const ATP_LANGUAGES = [
-  { id: "en", label: "英语" },
-  { id: "de", label: "德语" },
-  { id: "es", label: "西班牙语" },
-  { id: "it", label: "意大利语" },
-  { id: "fr", label: "法语" },
-  { id: "pt", label: "葡萄牙语" },
-  { id: "nl", label: "荷兰语" },
-  { id: "pl", label: "波兰语" },
-  { id: "ja", label: "日语" },
-  { id: "ar", label: "阿拉伯语" },
-] as const;
+/** Languages AnswerThePublic keyword search actually offers. Arabic is not one of them. */
+const ATP_KEYWORD_LANGUAGE_IDS = ["en", "de", "fr", "es", "it", "pt", "nl", "pl", "sv", "da", "no", "fi", "el", "cs", "sk"] as const;
+
+export const ATP_LANGUAGES = ATP_KEYWORD_LANGUAGE_IDS.map((id) => {
+  const found = MARKETS.find((item) => item.langCode === id);
+  return { id, label: found?.lang ?? id };
+});
 
 export type AtpLanguageId = (typeof ATP_LANGUAGES)[number]["id"];
 
-export const ATP_REGIONS = [
-  { id: "us", label: "美国 · us" },
-  { id: "gb", label: "英国 · gb" },
-  { id: "de", label: "德国 · de" },
-  { id: "au", label: "澳大利亚 · au" },
-  { id: "ae", label: "阿联酋 · ae" },
-  { id: "sa", label: "沙特 · sa" },
-  { id: "jp", label: "日本 · jp" },
-  { id: "es", label: "西班牙 · es" },
-  { id: "mx", label: "墨西哥 · mx" },
-  { id: "it", label: "意大利 · it" },
-  { id: "fr", label: "法国 · fr" },
-  { id: "pt", label: "葡萄牙 · pt" },
-  { id: "br", label: "巴西 · br" },
-  { id: "nl", label: "荷兰 · nl" },
-  { id: "pl", label: "波兰 · pl" },
-] as const;
+const ATP_LANGUAGE_SET = new Set<string>(ATP_KEYWORD_LANGUAGE_IDS);
+
+export const ATP_MARKETS = MARKETS.filter((item) => ATP_LANGUAGE_SET.has(item.langCode)).map((item) => ({
+  id: item.id,
+  label: item.name,
+  language: item.langCode,
+  region: item.id === "UK" ? "gb" : item.id.toLowerCase(),
+  desk: item.id,
+}));
+
+export const ATP_REGIONS = ATP_MARKETS.map((item) => ({
+  id: item.region,
+  label: `${item.label} · ${item.region}`,
+}));
 
 export type AtpRegionId = (typeof ATP_REGIONS)[number]["id"];
-
-export const ATP_MARKETS = [
-  { id: "US", label: "美国", language: "en", region: "us", desk: "US" },
-  { id: "UK", label: "英国", language: "en", region: "gb", desk: "UK" },
-  { id: "DE", label: "德国", language: "de", region: "de", desk: "DE" },
-  { id: "AU", label: "澳大利亚", language: "en", region: "au", desk: "AU" },
-  { id: "AE", label: "中东 · 阿联酋", language: "en", region: "ae", desk: "ME" },
-  { id: "SA", label: "中东 · 沙特", language: "ar", region: "sa", desk: "ME" },
-  { id: "JP", label: "日本", language: "ja", region: "jp", desk: "JP" },
-  { id: "ES", label: "西班牙", language: "es", region: "es", desk: "ES" },
-  { id: "MX", label: "墨西哥", language: "es", region: "mx", desk: "MX" },
-  { id: "IT", label: "意大利", language: "it", region: "it", desk: "IT" },
-  { id: "FR", label: "法国", language: "fr", region: "fr", desk: "FR" },
-  { id: "PT", label: "葡萄牙", language: "pt", region: "pt", desk: "PT" },
-  { id: "BR", label: "巴西", language: "pt", region: "br", desk: "BR" },
-  { id: "NL", label: "荷兰", language: "nl", region: "nl", desk: "NL" },
-  { id: "PL", label: "波兰", language: "pl", region: "pl", desk: "PL" },
-] as const;
 
 export type AtpMarketId = (typeof ATP_MARKETS)[number]["id"];
 
@@ -115,9 +89,19 @@ export function regionLabel(id: string) {
 }
 
 export function presetForDesk(market: string) {
-  if (market === "KR") return null;
-  if (market === "ME") return ATP_MARKETS.find((item) => item.id === "AE") ?? null;
-  return ATP_MARKETS.find((item) => item.id === market || item.desk === market) ?? null;
+  if (market === "ME" || market === "JP" || market === "MX" || market === "KR") return null;
+  return ATP_MARKETS.find((item) => item.id === market) ?? null;
+}
+
+export function atpMarketNotice(market: string) {
+  if (market === "ME") return "以前的中东编号 ME 已经移出选品台。它不是黑山。这里不会改用英语，也不会把 ME 当成黑山。";
+  if (market === "JP" || market === "MX" || market === "KR") {
+    const names = { JP: "日本", MX: "墨西哥", KR: "韩国" } as const;
+    return `${names[market]}已经不在选品台的内置市场里。这里不会改用英语代替。`;
+  }
+  const desk = MARKETS.find((item) => item.id === market);
+  if (!desk || presetForDesk(market)) return null;
+  return `义乌洲凯选品台当前市场是${desk.name}。AnswerThePublic 的关键词检索没有${desk.lang}，这里不会改用英语或别的语言代替。${desk.lang}搜索量请用下面的 DataForSEO，地区选${desk.name}，语言选${desk.lang}。`;
 }
 
 export function isDeskMarket(value: string): value is MarketId {

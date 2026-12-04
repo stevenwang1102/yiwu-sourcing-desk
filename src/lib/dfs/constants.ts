@@ -1,46 +1,38 @@
+import { MARKETS } from "../markets";
+
 export const DFS_SESSION_KEY = "yixuan.dfs.session";
 export const DFS_SERP_SESSION_KEY = "yixuan.dfs.serp";
 
 /**
- * Google Ads geotarget criterion IDs for countries (Target Type Country, Status Active).
- * DataForSEO Google Ads Keywords Data uses these IDs as location_code.
- * Checked against the Google Ads geotargets CSV dated 2026-10-06. Not search volumes.
+ * Google Ads geotarget criterion IDs. DataForSEO uses them as location_code.
+ * Codes come from the keyword-collection planner list. Not search volumes.
+ * Desk id ME was Middle East and is not reused for Montenegro (MNE, 2499).
  */
-export const DFS_MARKETS = [
-  { id: "US", label: "美国", languageCode: "en", languageLabel: "英语", locationCode: 2840, locationLabel: "美国", desk: "US" },
-  { id: "UK", label: "英国", languageCode: "en", languageLabel: "英语", locationCode: 2826, locationLabel: "英国", desk: "UK" },
-  { id: "DE", label: "德国", languageCode: "de", languageLabel: "德语", locationCode: 2276, locationLabel: "德国", desk: "DE" },
-  { id: "AU", label: "澳大利亚", languageCode: "en", languageLabel: "英语", locationCode: 2036, locationLabel: "澳大利亚", desk: "AU" },
-  { id: "AE", label: "中东 · 阿联酋", languageCode: "en", languageLabel: "英语", locationCode: 2784, locationLabel: "阿联酋", desk: "ME" },
-  { id: "SA", label: "中东 · 沙特", languageCode: "ar", languageLabel: "阿拉伯语", locationCode: 2682, locationLabel: "沙特", desk: "ME" },
-  { id: "JP", label: "日本", languageCode: "ja", languageLabel: "日语", locationCode: 2392, locationLabel: "日本", desk: "JP" },
-  { id: "ES", label: "西班牙", languageCode: "es", languageLabel: "西班牙语", locationCode: 2724, locationLabel: "西班牙", desk: "ES" },
-  { id: "MX", label: "墨西哥", languageCode: "es", languageLabel: "西班牙语", locationCode: 2484, locationLabel: "墨西哥", desk: "MX" },
-  { id: "IT", label: "意大利", languageCode: "it", languageLabel: "意大利语", locationCode: 2380, locationLabel: "意大利", desk: "IT" },
-  { id: "FR", label: "法国", languageCode: "fr", languageLabel: "法语", locationCode: 2250, locationLabel: "法国", desk: "FR" },
-  { id: "PT", label: "葡萄牙", languageCode: "pt", languageLabel: "葡萄牙语", locationCode: 2620, locationLabel: "葡萄牙", desk: "PT" },
-  { id: "BR", label: "巴西", languageCode: "pt", languageLabel: "葡萄牙语", locationCode: 2076, locationLabel: "巴西", desk: "BR" },
-  { id: "NL", label: "荷兰", languageCode: "nl", languageLabel: "荷兰语", locationCode: 2528, locationLabel: "荷兰", desk: "NL" },
-  { id: "PL", label: "波兰", languageCode: "pl", languageLabel: "波兰语", locationCode: 2616, locationLabel: "波兰", desk: "PL" },
-  { id: "KR", label: "韩国", languageCode: "ko", languageLabel: "韩语", locationCode: 2410, locationLabel: "韩国", desk: "KR" },
-] as const;
+export const DFS_MARKETS = MARKETS.map((item) => ({
+  id: item.id,
+  label: item.name,
+  languageCode: item.langCode,
+  languageLabel: item.lang,
+  locationCode: item.locationCode,
+  locationLabel: item.name,
+  desk: item.id,
+})) as ReadonlyArray<{
+  id: (typeof MARKETS)[number]["id"];
+  label: string;
+  languageCode: string;
+  languageLabel: string;
+  locationCode: number;
+  locationLabel: string;
+  desk: (typeof MARKETS)[number]["id"];
+}>;
 
 export type DfsMarketId = (typeof DFS_MARKETS)[number]["id"];
 
-/** ISO 639-1 codes. DataForSEO documents language_code as ISO 639-1. */
-export const DFS_LANGUAGES = [
-  { id: "en", label: "英语" },
-  { id: "de", label: "德语" },
-  { id: "es", label: "西班牙语" },
-  { id: "it", label: "意大利语" },
-  { id: "fr", label: "法语" },
-  { id: "pt", label: "葡萄牙语" },
-  { id: "nl", label: "荷兰语" },
-  { id: "pl", label: "波兰语" },
-  { id: "ja", label: "日语" },
-  { id: "ko", label: "韩语" },
-  { id: "ar", label: "阿拉伯语" },
-] as const;
+/** ISO 639-1 codes used by the official markets. `uk` is Ukrainian, not the UK market. */
+export const DFS_LANGUAGES = [...new Map(MARKETS.map((item) => [item.langCode, { id: item.langCode, label: item.lang }])).values()] as ReadonlyArray<{
+  id: string;
+  label: string;
+}>;
 
 export type DfsLanguageCode = (typeof DFS_LANGUAGES)[number]["id"];
 
@@ -142,8 +134,14 @@ export function endpointPath(mode: DfsMode) {
 }
 
 export function presetForDesk(market: string) {
-  if (market === "ME") return DFS_MARKETS.find((item) => item.id === "AE") ?? DFS_MARKETS[0];
-  return DFS_MARKETS.find((item) => item.id === market || item.desk === market) ?? DFS_MARKETS[0];
+  return DFS_MARKETS.find((item) => item.id === market) ?? null;
+}
+
+export function dfsMarketNotice(market: string) {
+  if (presetForDesk(market)) return null;
+  if (market === "ME") return "以前的中东编号 ME 已经移出。它不是黑山。请另选国家，不会自动改成美国或英语。黑山的编号是 MNE。";
+  if (market === "JP" || market === "MX" || market === "KR") return "这个市场已经不在选品台的内置名单里。请另选国家，不会自动改成美国或英语。";
+  return "请选择一个已列出的国家。不会自动改成美国或英语。";
 }
 
 export function marketById(id: string) {
