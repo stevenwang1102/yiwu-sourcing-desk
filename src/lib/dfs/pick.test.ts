@@ -7,7 +7,7 @@ import { PRODUCTS } from "../catalog";
 import { mergeMeasuredKeywords } from "../desk/shared-merge";
 import { PICK_SERP_CAP, VOLUME_KEYWORD_CAP } from "./constants";
 import { clearLookupCache } from "./cache";
-import { normalizeSerp } from "./normalize";
+import { displayableImageUrl, normalizeSerp, readItemImageUrl } from "./normalize";
 import {
   PICK_BROWSE_REJECTION,
   buildRecommendations,
@@ -208,6 +208,7 @@ test("shopping titles win, goto links stay, sales stay unknown, and the sample c
             marketplace_url: MARKETPLACE,
             domain: "www.google.com",
             price: { current: 19.99, currency: "USD" },
+            image_url: "https://encrypted-tbn0.gstatic.com/shopping?q=tbn:acme",
           },
         ],
       },
@@ -228,6 +229,8 @@ test("shopping titles win, goto links stay, sales stay unknown, and the sample c
   assert.equal(normalized.products.some((item) => item.title === "Shopping"), false);
   assert.equal(normalized.products[0]?.url, GOTO);
   assert.equal(normalized.products[0]?.domain, "www.google.com");
+  assert.equal(normalized.products[0]?.imageUrl, "https://encrypted-tbn0.gstatic.com/shopping?q=tbn:acme");
+  assert.equal(normalized.products[1]?.imageUrl, null);
   assert.equal(JSON.stringify(normalized.products).includes("19.99"), false);
   assert.equal(JSON.stringify(normalized.products).includes(MARKETPLACE), false);
   assert.equal(normalized.organicSlots[0]?.title, PRODUCTS[0]?.nameZh);
@@ -266,6 +269,8 @@ test("shopping titles win, goto links stay, sales stay unknown, and the sample c
   assert.equal(built.recommendations[0]?.title, "Acme Wireless Earbuds");
   assert.equal(built.recommendations[0]?.url, GOTO);
   assert.equal(built.recommendations[0]?.domain, "www.google.com");
+  assert.equal(built.recommendations[0]?.imageUrl, "https://encrypted-tbn0.gstatic.com/shopping?q=tbn:acme");
+  assert.equal(built.recommendations[1]?.imageUrl, null);
   assert.equal(built.recommendations[0]?.sales, null);
   assert.equal(built.recommendations[0]?.recentAverage, null);
   assert.deepEqual(built.recommendations[0]?.missingMonths, [{ year: 2026, month: 2 }]);
@@ -282,10 +287,10 @@ test("shopping titles win, goto links stay, sales stay unknown, and the sample c
 
   const organicOnly = listingsForSerp(serp({
     organicSlots: [
-      { kind: "organic", position: 1, rankAbsolute: 1, title: "Listing One", url: GOTO, domain: "www.google.com", description: null },
+      { kind: "organic", position: 1, rankAbsolute: 1, title: "Listing One", url: GOTO, domain: "www.google.com", description: null, imageUrl: null },
       ...Array.from({ length: 9 }, () => null),
     ],
-    paid: [{ kind: "paid", position: 1, rankAbsolute: 1, title: "Ad Not A Product", url: "https://ads.example/", domain: null, description: null }],
+    paid: [{ kind: "paid", position: 1, rankAbsolute: 1, title: "Ad Not A Product", url: "https://ads.example/", domain: null, description: null, imageUrl: null }],
   }));
   assert.equal(organicOnly.fromProducts, false);
   assert.equal(organicOnly.listings[0]?.kind, "organic");
@@ -294,19 +299,95 @@ test("shopping titles win, goto links stay, sales stay unknown, and the sample c
   const organicRecs = buildRecommendations(volume, [serp({
     organicSlots: organicOnly.listings.length
       ? [
-        { kind: "organic", position: 1, rankAbsolute: 1, title: organicOnly.listings[0]!.title, url: GOTO, domain: "www.google.com", description: null },
+        { kind: "organic", position: 1, rankAbsolute: 1, title: organicOnly.listings[0]!.title, url: GOTO, domain: "www.google.com", description: null, imageUrl: "https://cdn.example/listing.jpg" },
         ...Array.from({ length: 9 }, () => null),
       ]
       : [],
   })]);
   assert.equal(organicRecs.recommendations[0]?.sources[1], "DataForSEO SERP / 搜索列表 需核实");
   assert.equal(organicRecs.recommendations[0]?.sales, null);
+  assert.equal(organicRecs.recommendations[0]?.url, GOTO);
+  assert.equal(organicRecs.recommendations[0]?.imageUrl, "https://cdn.example/listing.jpg");
 
   const empty = buildRecommendations(volumeLookup([]), []);
   assert.deepEqual(empty.recommendations, []);
   const noSerp = buildRecommendations(volume, [serp()]);
   assert.deepEqual(noSerp.recommendations, []);
   assert.match(noSerp.notes.join(""), /没有用目录补款/);
+});
+
+test("a recommendation image comes only from a displayable image field", () => {
+  const photo = "https://encrypted-tbn0.gstatic.com/shopping?q=tbn:buds";
+  const withPhoto = normalizeSerp([{
+    items: [{
+      type: "shopping_element",
+      title: "With photo",
+      url: GOTO,
+      image_url: photo,
+      marketplace_url: MARKETPLACE,
+    }],
+  }]);
+  assert.equal(withPhoto.products[0]?.imageUrl, photo);
+  assert.equal(withPhoto.products[0]?.url, GOTO);
+
+  const redirectImage = normalizeSerp([{
+    items: [{
+      type: "popular_products_element",
+      title: "Redirect picture",
+      image_url: `${GOTO}&img=1`,
+      images: [{ url: "https://shop.example/guessed.jpg", image_url: photo }],
+    }],
+  }]);
+  assert.equal(redirectImage.products[0]?.imageUrl, photo);
+  assert.equal(JSON.stringify(redirectImage.products).includes("shop.example/guessed.jpg"), false);
+
+  const viewer = readItemImageUrl({
+    title: "Viewer",
+    url: "https://cdn.example/real-page",
+    image_url: "https://www.google.com/imgres?imgurl=https%3A%2F%2Fshop.example%2Fphoto.jpg",
+  });
+  assert.equal(viewer, null);
+  assert.equal(displayableImageUrl("https://www.google.com/imgres?imgurl=https%3A%2F%2Fshop.example%2Fphoto.jpg"), null);
+  assert.equal(displayableImageUrl("//encrypted-tbn0.gstatic.com/shopping?q=tbn:rel"), "https://encrypted-tbn0.gstatic.com/shopping?q=tbn:rel");
+  assert.equal(displayableImageUrl("https://www.googleadservices.com/pagead/aclk?sa=l"), null);
+
+  const organic = normalizeSerp([{
+    items: [{
+      type: "organic",
+      rank_group: 1,
+      title: PRODUCTS[0]?.nameZh,
+      url: GOTO,
+      domain: "www.google.com",
+      images: [
+        { url: "https://catalog.example/page", image_url: "https://cdn.example/thumb.jpg" },
+      ],
+    }],
+  }]);
+  assert.equal(organic.organicSlots[0]?.url, GOTO);
+  assert.equal(organic.organicSlots[0]?.imageUrl, "https://cdn.example/thumb.jpg");
+  assert.notEqual(organic.organicSlots[0]?.imageUrl, organic.organicSlots[0]?.url);
+
+  const noImage = normalizeSerp([{
+    items: [{
+      type: "organic",
+      rank_group: 1,
+      title: "No photo",
+      url: "https://cdn.example/product.jpg",
+      domain: "cdn.example",
+    }],
+  }]);
+  assert.equal(noImage.organicSlots[0]?.imageUrl, null);
+  assert.equal(noImage.organicSlots[0]?.url, "https://cdn.example/product.jpg");
+
+  const built = buildRecommendations(volumeLookup([row({ keyword: "earbuds", monthlySearches: 3 })]), [
+    serp({ products: withPhoto.products, keyword: "earbuds" }),
+    serp({ keyword: "case", organicSlots: noImage.organicSlots }),
+  ]);
+  assert.equal(built.recommendations[0]?.imageUrl, photo);
+  assert.equal(built.recommendations[0]?.sales, null);
+  assert.equal(built.recommendations[0]?.sources[1], "DataForSEO SERP / Shopping 需核实");
+  assert.equal(built.recommendations.some((item) => item.imageUrl === "https://cdn.example/product.jpg"), false);
+  assert.equal(JSON.stringify(built.recommendations).includes(PRODUCTS[0]?.nameZh ?? "磁吸"), false);
 });
 
 test("opening the page does not schedule a billed pick, and the copy keeps sources and unknown sales", () => {
@@ -335,6 +416,11 @@ test("opening the page does not schedule a billed pick, and the copy keeps sourc
   assert.equal(screen.includes("@/lib/catalog"), false);
   assert.match(screen, /开始选品（会计费）/);
   assert.match(screen, /重新请求（会计费）/);
+  assert.match(screen, /无图/);
+  assert.match(screen, /h-44 w-44/);
+  assert.equal(screen.includes("unsplash"), false);
+  assert.equal(screen.includes("picsum"), false);
+  assert.equal(pick.includes("unsplash"), false);
   assert.equal(screen.includes("?? \"en\""), false);
   assert.equal(screen.includes("|| \"en\""), false);
   assert.match(screen, /setLanguageCode\(next\.languageCode\)/);
@@ -448,6 +534,7 @@ test("a seed run expands, measures, recommends, and writes volume; exact words s
                 marketplace_url: MARKETPLACE,
                 domain: "www.google.com",
                 price: { current: 19.99 },
+                image_url: "https://encrypted-tbn0.gstatic.com/shopping?q=tbn:acme",
               }],
             },
             {
@@ -500,6 +587,7 @@ test("a seed run expands, measures, recommends, and writes volume; exact words s
   const shopping = seed.body.recommendations.find((item) => item.keyword === "wireless earbuds");
   assert.equal(shopping?.title, "Acme Wireless Earbuds");
   assert.equal(shopping?.url, GOTO);
+  assert.equal(shopping?.imageUrl, "https://encrypted-tbn0.gstatic.com/shopping?q=tbn:acme");
   assert.notEqual(shopping?.url, MARKETPLACE);
   assert.equal(shopping?.domain, "www.google.com");
   assert.equal(shopping?.sales, null);
@@ -512,6 +600,7 @@ test("a seed run expands, measures, recommends, and writes volume; exact words s
   assert.equal(JSON.stringify(seed.body.recommendations).includes("19.99"), false);
   const listing = seed.body.recommendations.find((item) => item.keyword === "earbuds");
   assert.equal(listing?.listingKind, "organic");
+  assert.equal(listing?.imageUrl, null);
   assert.equal(listing?.url, "https://www.google.com/goto?url=https%3A%2F%2Fother.example%2Fitem");
   assert.equal(listing?.recentAverage, null);
   assert.equal(listing?.latestMonth?.volume, 6);

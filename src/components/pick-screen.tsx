@@ -275,13 +275,14 @@ function PickResult({ result }: { result: PickSuccess }) {
       <Card className="p-4">
         <SectionTitle title="按搜索热度推荐的款" action={<ProvBadge kind={result.recommendations.length ? "verify" : "unknown"} />} />
         <p className="text-sm leading-6 text-muted-foreground">
-          名称和链接按接口返回展示。有购物或热门商品时用那些标题；没有时用搜索列表，并写明这只是搜索结果里的可见度。销量没有接口数字，一律未知。
+          名称、链接和主图按接口返回展示。有购物或热门商品时用那些标题；没有时用搜索列表，并写明这只是搜索结果里的可见度。主图只使用接口给出的图片地址。没有图片，或图片地址是跳转链接、不能当图片显示时，标为无图。不会用起步目录或库存图代替。销量没有接口数字，一律未知。
         </p>
         {result.recommendations.length ? (
           <div className="mt-3 overflow-x-auto">
             <table className="w-full min-w-[1100px] text-left text-sm">
               <thead className="text-xs text-muted-foreground">
                 <tr className="border-b">
+                  <th className="py-2 pr-2">主图</th>
                   <th className="py-2 pr-2">款</th>
                   <th className="py-2 pr-2">链接</th>
                   <th className="py-2 pr-2">关联词</th>
@@ -328,10 +329,38 @@ function HeatRow({ row }: { row: PickHeatRow }) {
   );
 }
 
+function ProductImage({ title, imageUrl }: { title: string; imageUrl: string | null }) {
+  const [failed, setFailed] = useState(false);
+  if (!imageUrl || failed) {
+    return (
+      <div className="flex h-44 w-44 flex-col items-center justify-center gap-1 rounded-md border border-dashed bg-muted text-sm text-muted-foreground" role="img" aria-label="无图">
+        无图
+        <ProvBadge kind="unknown" />
+      </div>
+    );
+  }
+  return (
+    // The address is the image URL the API returned. A loader would proxy it and can break a signed thumbnail.
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={imageUrl}
+      alt={title}
+      width={176}
+      height={176}
+      className="h-44 w-44 rounded-md border bg-white object-contain"
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
 function RecommendationRow({ row }: { row: PickRecommendation }) {
   const missing = missingMonthsCopy(row.missingMonths);
   return (
     <tr className="border-b align-top">
+      <td className="py-2 pr-3">
+        <ProductImage title={row.title} imageUrl={row.imageUrl} />
+      </td>
       <td className="py-2 pr-2">
         {row.title}
         <span className="mt-1 block text-xs text-muted-foreground">{row.listingLabel}</span>

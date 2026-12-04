@@ -84,6 +84,8 @@ export interface PickRecommendation {
   competitionIndex: number | null;
   /** This desk does not receive units sold. Always null, shown as 未知. */
   sales: null;
+  /** Displayable image from the SERP item. Null means 无图, not a substitute photo. */
+  imageUrl: string | null;
   sources: [string, string];
 }
 
@@ -326,6 +328,7 @@ interface NamedListing {
   title: string;
   url: string | null;
   domain: string | null;
+  imageUrl: string | null;
   kind: "shopping" | "popular_products" | "organic";
 }
 
@@ -333,7 +336,13 @@ function namedOrganic(items: Array<DfsSerpItem | null>): NamedListing[] {
   const listings: NamedListing[] = [];
   for (const item of items) {
     if (!item?.title) continue;
-    listings.push({ title: item.title, url: item.url, domain: item.domain, kind: "organic" });
+    listings.push({
+      title: item.title,
+      url: item.url,
+      domain: item.domain,
+      imageUrl: item.imageUrl ?? null,
+      kind: "organic",
+    });
   }
   return listings;
 }
@@ -348,7 +357,13 @@ export function listingsForSerp(serp: DfsSerpResponse): { listings: NamedListing
   const namedProducts: NamedListing[] = [];
   for (const item of products) {
     if (!item.title) continue;
-    namedProducts.push({ title: item.title, url: item.url, domain: item.domain, kind: item.kind });
+    namedProducts.push({
+      title: item.title,
+      url: item.url,
+      domain: item.domain,
+      imageUrl: item.imageUrl ?? null,
+      kind: item.kind,
+    });
   }
   if (namedProducts.length) {
     return {
@@ -388,6 +403,7 @@ export function buildRecommendations(volume: DfsLookupResponse, serps: DfsSerpRe
         title: listing.title,
         url: listing.url,
         domain: listing.domain,
+        imageUrl: listing.imageUrl,
         keyword: serp.keyword,
         listingKind: listing.kind,
         listingLabel: listingLabel(listing.kind),

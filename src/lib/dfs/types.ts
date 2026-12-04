@@ -66,6 +66,8 @@ export interface DfsSerpItem {
   url: string | null;
   domain: string | null;
   description: string | null;
+  /** Image URL from an image field on this result. Null when the API did not give a displayable image. */
+  imageUrl: string | null;
 }
 
 /** A shopping or popular-product element from the organic SERP. URLs are not rewritten. */
@@ -76,6 +78,8 @@ export interface DfsSerpProduct {
   url: string | null;
   /** The API `domain` field only. Not derived from the URL. */
   domain: string | null;
+  /** Image URL from an image field on this product. Null when none can be shown. */
+  imageUrl: string | null;
 }
 
 export interface DfsSerpResponse {

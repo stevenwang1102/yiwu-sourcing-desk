@@ -312,6 +312,65 @@ function httpUrl(value: unknown) {
   return text;
 }
 
+const IMAGE_FIELDS = ["image_url", "product_image_url", "thumbnail_url", "thumbnail", "main_image"] as const;
+const CLICK_HOST = /\.(?:googleadservices|doubleclick)\.[a-z.]+$|^(?:googleadservices|doubleclick)\.[a-z.]+$/i;
+const GOOGLE_PAGE_HOST = /^(?:www\.)?google\./i;
+const CLICK_PATH = /^\/(goto|aclk|url|imgres|search|pagead)(\/|$)/i;
+
+/**
+ * An image src the browser can request.
+ * Google click and redirect URLs (goto, aclk, url, imgres) are not images.
+ * The query string of those redirects is not unpacked into a different picture.
+ * A protocol-relative image URL is given an https scheme so it can be shown.
+ */
+export function displayableImageUrl(value: unknown) {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 4000) return null;
+  const absolute = trimmed.startsWith("//") ? `https:${trimmed}` : trimmed;
+  let parsed: URL;
+  try {
+    parsed = new URL(absolute);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+  const host = parsed.hostname.toLowerCase();
+  if (CLICK_HOST.test(host)) return null;
+  if (GOOGLE_PAGE_HOST.test(host) && (CLICK_PATH.test(parsed.pathname) || parsed.searchParams.has("adurl"))) return null;
+  return absolute;
+}
+
+/** First displayable image on a SERP item. Listing links are not treated as photos. */
+export function readItemImageUrl(record: Record<string, unknown> | null) {
+  if (!record) return null;
+  for (const field of IMAGE_FIELDS) {
+    const found = displayableImageUrl(record[field]);
+    if (found) return found;
+  }
+  const direct = displayableImageUrl(record.image);
+  if (direct) return direct;
+  const imageRecord = asRecord(record.image);
+  if (imageRecord) {
+    const nested = displayableImageUrl(imageRecord.image_url) ?? displayableImageUrl(imageRecord.src);
+    if (nested) return nested;
+  }
+  if (!Array.isArray(record.images)) return null;
+  for (const item of record.images) {
+    const entry = asRecord(item);
+    if (!entry) {
+      const found = displayableImageUrl(item);
+      if (found) return found;
+      continue;
+    }
+    const found = displayableImageUrl(entry.image_url)
+      ?? displayableImageUrl(entry.thumbnail)
+      ?? displayableImageUrl(entry.src);
+    if (found) return found;
+  }
+  return null;
+}
+
 /**
  * Keep the API url as written. `marketplace_url` is used only when `url` is absent.
  * `domain` is copied from the API field and is never parsed out of a redirect.
@@ -324,7 +383,7 @@ function pushSerpProduct(products: DfsSerpProduct[], value: unknown, kind: DfsSe
   const url = primary ?? httpUrl(record.marketplace_url);
   const domain = cleanSerpText(record.domain, 200);
   if (!title && !url) return;
-  products.push({ kind, title, url, domain });
+  products.push({ kind, title, url, domain, imageUrl: readItemImageUrl(record) });
 }
 
 function positiveRank(value: unknown) {
@@ -348,6 +407,7 @@ function readSerpItem(value: unknown, kind: DfsSerpItem["kind"]): DfsSerpItem | 
     url,
     domain,
     description,
+    imageUrl: readItemImageUrl(record),
   };
 }
 
