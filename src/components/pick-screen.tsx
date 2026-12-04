@@ -279,7 +279,7 @@ function PickResult({ result }: { result: PickSuccess }) {
       <Card className="p-4">
         <SectionTitle title="按搜索热度推荐的款" action={<ProvBadge kind={result.recommendations.length ? "verify" : "unknown"} />} />
         <p className="text-sm leading-6 text-muted-foreground">
-          名称、链接和主图按接口返回展示。有购物或热门商品时用那些标题；没有时用搜索列表，并写明这只是搜索结果里的可见度。主图只使用接口给出的图片地址。没有图片，或图片地址是跳转链接、不能当图片显示时，标为无图。不会用起步目录或库存图代替。参考标价是这条搜索结果里的标价，需核实，不是销量，也不是义乌洲凯的报价。没有标价就标未知。销量没有接口数字，一律未知。
+          名称、链接和主图按接口返回展示。有购物或热门商品时用那些标题；没有时用搜索列表，并写明这只是搜索结果里的可见度。主图放在方框里完整显示，不裁切。同一条结果里如果有更清晰的原图，就用那张；只有小缩略图时不把它拉满。没有图片，或图片地址是跳转链接、不能当图片显示时，标为无图。不会用起步目录或库存图代替。参考标价紧挨在款名后面，是这条搜索结果里的标价，需核实，不是销量，也不是义乌洲凯的报价。没有标价就标未知。销量没有接口数字，一律未知。
         </p>
         {result.recommendations.length ? (
           <div className="mt-3 overflow-x-auto">
@@ -350,17 +350,18 @@ function ProductImage({ title, imageUrl }: { title: string; imageUrl: string | n
     );
   }
   return (
-    // The address is the image URL the API returned. A loader would proxy it and can break a signed thumbnail.
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src={imageUrl}
-      alt={title}
-      width={320}
-      height={320}
-      className={`${MAIN_IMAGE_BOX} rounded-md border bg-white object-cover`}
-      referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
-    />
+    <div className={`${MAIN_IMAGE_BOX} flex items-center justify-center overflow-hidden rounded-md border bg-white`}>
+      {/* The address is the image URL the API returned. A loader would proxy it and can break a signed thumbnail. */}
+      {/* The frame stays square. The bitmap keeps its own size up to that frame, so a small thumb is not stretched and a full photo is not cropped. */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={imageUrl}
+        alt={title}
+        className="max-h-full max-w-full object-contain"
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+      />
+    </div>
   );
 }
 
@@ -378,9 +379,10 @@ function RecommendationRow({ row }: { row: PickRecommendation }) {
           {row.domain ? `接口返回的域名 ${row.domain}` : "接口返回的域名 未知"}
         </span>
       </td>
-      <td className="py-2 pr-2 whitespace-nowrap">
-        {listedPriceText(row.listedPrice)}
-        <span className="ml-1"><ProvBadge kind={row.listedPrice ? "verify" : "unknown"} /></span>
+      <td className="py-2 pr-3 whitespace-nowrap">
+        <span className="block text-xs text-muted-foreground">参考标价</span>
+        <span className="text-base font-medium">{listedPriceText(row.listedPrice)}</span>
+        <span className="mt-1 block"><ProvBadge kind={row.listedPrice ? "verify" : "unknown"} /></span>
       </td>
       <td className="py-2 pr-2 break-all">
         {row.url ? (

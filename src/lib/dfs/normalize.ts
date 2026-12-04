@@ -367,34 +367,88 @@ export function readListedPrice(record: Record<string, unknown> | null): DfsList
   return { displayed, amount, currency };
 }
 
-/** First displayable image on a SERP item. Listing links are not treated as photos. */
+function imageHost(url: string) {
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+/** A file name the browser can treat as a picture. A product page is not one. */
+function looksLikeImageFile(url: string) {
+  try {
+    return /\.(?:avif|bmp|gif|jpe?g|png|webp)$/i.test(new URL(url).pathname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Google shopping thumbs and DataForSEO's compressed CDN copy are small.
+ * Stretching one of those to fill the frame is what makes the product look soft.
+ */
+function isCompressedThumb(url: string) {
+  const host = imageHost(url);
+  if (/^encrypted-tbn\d*\.gstatic\.com$/.test(host)) return true;
+  if (host === "api.dataforseo.com" && url.includes("/cdn/")) return true;
+  if (!/googleusercontent\.com$|ggpht\.com$/.test(host)) return false;
+  const size = url.match(/(?:[=/&-])[swh](\d{1,4})(?!\d)/i);
+  return Boolean(size && Number(size[1]) > 0 && Number(size[1]) < 480);
+}
+
+function imageSharpness(url: string) {
+  if (isCompressedThumb(url)) return 1;
+  if (looksLikeImageFile(url)) return 3;
+  if (/googleusercontent\.com$|ggpht\.com$/.test(imageHost(url))) return 3;
+  return 2;
+}
+
+function rememberImage(candidates: string[], value: unknown) {
+  const url = displayableImageUrl(value);
+  if (url && !candidates.includes(url)) candidates.push(url);
+}
+
+/**
+ * One picture from this same item.
+ * A full image file or a large Google-hosted image beats a compressed thumbnail.
+ * A product-page URL is not a picture. Another item's image is never consulted.
+ */
 export function readItemImageUrl(record: Record<string, unknown> | null) {
   if (!record) return null;
-  for (const field of IMAGE_FIELDS) {
-    const found = displayableImageUrl(record[field]);
-    if (found) return found;
+  const candidates: string[] = [];
+  for (const field of ["original_image_url", "original_image", ...IMAGE_FIELDS]) {
+    rememberImage(candidates, record[field]);
   }
   const direct = displayableImageUrl(record.image);
-  if (direct) return direct;
+  if (direct) rememberImage(candidates, direct);
   const imageRecord = asRecord(record.image);
   if (imageRecord) {
-    const nested = displayableImageUrl(imageRecord.image_url) ?? displayableImageUrl(imageRecord.src);
-    if (nested) return nested;
-  }
-  if (!Array.isArray(record.images)) return null;
-  for (const item of record.images) {
-    const entry = asRecord(item);
-    if (!entry) {
-      const found = displayableImageUrl(item);
-      if (found) return found;
-      continue;
+    rememberImage(candidates, imageRecord.image_url);
+    rememberImage(candidates, imageRecord.src);
+    const nestedUrl = displayableImageUrl(imageRecord.url);
+    if (nestedUrl && (looksLikeImageFile(nestedUrl) || !isCompressedThumb(nestedUrl) && /googleusercontent\.com$|ggpht\.com$/.test(imageHost(nestedUrl)))) {
+      rememberImage(candidates, nestedUrl);
     }
-    const found = displayableImageUrl(entry.image_url)
-      ?? displayableImageUrl(entry.thumbnail)
-      ?? displayableImageUrl(entry.src);
-    if (found) return found;
   }
-  return null;
+  if (Array.isArray(record.images)) {
+    for (const item of record.images) {
+      const entry = asRecord(item);
+      if (!entry) {
+        rememberImage(candidates, item);
+        continue;
+      }
+      rememberImage(candidates, entry.image_url);
+      rememberImage(candidates, entry.thumbnail);
+      rememberImage(candidates, entry.src);
+      const original = displayableImageUrl(entry.url);
+      if (original && (looksLikeImageFile(original) || /googleusercontent\.com$|ggpht\.com$/.test(imageHost(original)) && !isCompressedThumb(original))) {
+        rememberImage(candidates, original);
+      }
+    }
+  }
+  if (!candidates.length) return null;
+  return candidates.reduce((best, url) => imageSharpness(url) > imageSharpness(best) ? url : best);
 }
 
 /**

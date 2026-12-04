@@ -343,11 +343,26 @@ test("a recommendation image comes only from a displayable image field", () => {
       type: "popular_products_element",
       title: "Redirect picture",
       image_url: `${GOTO}&img=1`,
-      images: [{ url: "https://shop.example/guessed.jpg", image_url: photo }],
+      images: [{ url: "https://shop.example/product", image_url: photo }],
     }],
   }]);
   assert.equal(redirectImage.products[0]?.imageUrl, photo);
-  assert.equal(JSON.stringify(redirectImage.products).includes("shop.example/guessed.jpg"), false);
+  assert.equal(JSON.stringify(redirectImage.products).includes("shop.example/product"), false);
+
+  const sharper = normalizeSerp([{
+    items: [{
+      type: "popular_products_element",
+      title: "Sharper photo",
+      image_url: photo,
+      images: [{
+        type: "images_element",
+        url: "https://cdn.example/earbuds-large.jpg",
+        image_url: "https://api.dataforseo.com/cdn/i/earbuds-small.jpg",
+      }],
+    }],
+  }]);
+  assert.equal(sharper.products[0]?.imageUrl, "https://cdn.example/earbuds-large.jpg");
+  assert.notEqual(sharper.products[0]?.imageUrl, photo);
 
   const viewer = readItemImageUrl({
     title: "Viewer",
@@ -553,9 +568,9 @@ test("opening the page does not schedule a billed pick, and the copy keeps sourc
   assert.match(screen, /无图/);
   assert.match(screen, /加上主图之前/);
   assert.match(screen, /h-80 w-80/);
-  assert.match(screen, /width=\{320\}/);
+  assert.match(screen, /object-contain/);
   assert.match(screen, /参考标价/);
-  assert.match(screen, /object-cover/);
+  assert.equal(screen.includes("object-cover"), false);
   assert.equal(screen.includes("unsplash"), false);
   assert.equal(screen.includes("picsum"), false);
   assert.equal(pick.includes("unsplash"), false);
