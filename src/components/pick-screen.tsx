@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { DFS_LANGUAGES, DFS_MARKETS, PICK_SERP_CAP, dfsMarketNotice, presetForDesk } from "@/lib/dfs/constants";
+import { pickPrefillFromSearch } from "@/lib/dfs/pick-prefill";
 import { autoWriteConfirmation } from "@/lib/dfs/library-write";
 import {
   canReusePickBrowser,
@@ -27,6 +28,7 @@ import { pickVolumeWrite } from "@/lib/dfs/pick-write";
 import type { DfsAccountResponse, DfsPublicError } from "@/lib/dfs/types";
 import { missingMonthsCopy } from "@/lib/dfs/volume-window";
 import { useStore } from "@/lib/storage";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 
@@ -37,12 +39,15 @@ function formatUsd(value: number) {
 }
 
 export function PickScreen() {
+  const params = useSearchParams();
+  const prefill = pickPrefillFromSearch(params.toString());
   const { workspace, saveDfsMeasured, state } = useStore();
   const preset = presetForDesk(workspace.market);
-  const [kind, setKind] = useState<PickKind>("seed");
-  const [text, setText] = useState("");
-  const [marketId, setMarketId] = useState<string>(preset?.id ?? "unset");
-  const [languageCode, setLanguageCode] = useState<string>(preset?.languageCode ?? "");
+  const linked = prefill.marketId ? DFS_MARKETS.find((item) => item.id === prefill.marketId) : null;
+  const [kind, setKind] = useState<PickKind>(prefill.keyword.includes("\n") ? "exact" : "seed");
+  const [text, setText] = useState(prefill.keyword);
+  const [marketId, setMarketId] = useState<string>(linked?.id ?? preset?.id ?? "unset");
+  const [languageCode, setLanguageCode] = useState<string>(linked?.languageCode ?? preset?.languageCode ?? "");
   const [account, setAccount] = useState<DfsAccountResponse | DfsPublicError | null>(null);
   const [checking, setChecking] = useState(true);
   const [running, setRunning] = useState(false);

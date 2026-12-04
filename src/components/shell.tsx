@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { enabledCategories } from "@/lib/categories";
 import { libraryDashboard } from "@/lib/dashboard-library";
 import { MARKETS } from "@/lib/markets";
+import { trendKeywordCount } from "@/lib/trends";
 import { useStore } from "@/lib/storage";
 import { cn } from "cn";
 import { BarChart3, FileText, FlaskConical, Menu, Moon, Search, Settings, Sparkles, Sun, Table2, X } from "lucide-react";
@@ -31,13 +32,24 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const markets = MARKETS.filter((item) => settings.markets.includes(item.id));
   const categories = enabledCategories(settings);
-  const measured = libraryDashboard({
-    measured: state.measured,
-    market: workspace.market,
-    category: workspace.category,
-    settings,
-  }).keywordCount;
+  const onTrends = pathname.startsWith("/trends");
+  const measured = onTrends
+    ? trendKeywordCount(state.measured, workspace.market, workspace.category, settings.categories)
+    : libraryDashboard({
+      measured: state.measured,
+      market: workspace.market,
+      category: workspace.category,
+      settings,
+    }).keywordCount;
   const libraryCount = state.measured.length;
+  const measuredLabel = onTrends
+    ? measured ? `当前清单 ${measured} 条实测词` : "当前清单尚无实测"
+    : measured
+      ? `${workspace.category === "all" ? "本市场" : "本类目"} ${measured} 条实测词`
+      : libraryCount
+        ? `${workspace.category === "all" ? "本市场" : "本类目"}尚无实测`
+        : "尚无实测";
+  const measuredKind = onTrends ? (measured ? "measured" : "unknown") : measured ? "measured" : libraryCount ? "unknown" : "sample";
 
   const nav = (
     <div className="flex h-full flex-col">
@@ -75,7 +87,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
         </Link>
       </nav>
       <div className="m-3 rounded-lg border border-sidebar-border bg-sidebar-accent/60 p-3 text-[11px] leading-5 text-sidebar-foreground/75">
-        搜索量、CPC、难度、趋势和竞争结构在贴上工具导出之前都是示例。认证只写需核实。
+        {onTrends
+          ? "行情推新只读已经测过的词。搜索量、CPC 和竞争有数字才是实测，没有就是未知。季节和新品标记词库里还没有。"
+          : "搜索量、CPC、难度、趋势和竞争结构在贴上工具导出之前都是示例。认证只写需核实。"}
       </div>
     </div>
   );
@@ -119,13 +133,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 </LinkButton>
               ) : null}
               <span className="flex items-center gap-1" suppressHydrationWarning>
-                <ProvBadge kind={measured ? "measured" : libraryCount ? "unknown" : "sample"} suppressHydrationWarning />
+                <ProvBadge kind={measuredKind} suppressHydrationWarning />
                 <span className="text-xs text-muted-foreground" suppressHydrationWarning>
-                  {measured
-                    ? `${workspace.category === "all" ? "本市场" : "本类目"} ${measured} 条实测词`
-                    : libraryCount
-                      ? `${workspace.category === "all" ? "本市场" : "本类目"}尚无实测`
-                      : "尚无实测"}
+                  {measuredLabel}
                 </span>
               </span>
               <Button
@@ -140,8 +150,12 @@ export function Shell({ children }: { children: React.ReactNode }) {
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2 border-t px-3 py-1.5 text-[11px] text-muted-foreground md:px-5">
-            <span>本页未贴工具导出的搜索量、CPC、流量和趋势都是示例数据，不代表真实行情。</span>
-            <ProvBadge kind="sample" />
+            {onTrends ? (
+              <span>行情推新只展示实测词库里已经有的搜索量、CPC 和竞争。有数字标实测，没有标未知。这一页不使用示例搜索量、示例 CPC、示例流量或示例趋势百分比。</span>
+            ) : (
+              <span>本页未贴工具导出的搜索量、CPC、流量和趋势都是示例数据，不代表真实行情。</span>
+            )}
+            {onTrends ? null : <ProvBadge kind="sample" />}
             <ProvBadge kind="measured" />
             <ProvBadge kind="unknown" />
             <ProvBadge kind="assumption" />
