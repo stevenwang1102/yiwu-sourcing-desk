@@ -16,11 +16,11 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 
 const NAV = [
+  { href: "/pick", label: "热度选品", icon: Search, hint: "查热度推款" },
   { href: "/", label: "选品大盘", icon: BarChart3, hint: "看结构" },
+  { href: "/data", label: "数据工位", icon: FlaskConical, hint: "查词实测" },
   { href: "/recommend", label: "按需推荐", icon: Sparkles, hint: "客户来了" },
   { href: "/report", label: "选品报告", icon: FileText, hint: "一页给同事" },
-  { href: "/pick", label: "热度选品", icon: Search, hint: "查热度推款" },
-  { href: "/data", label: "数据工位", icon: FlaskConical, hint: "查词实测" },
   { href: "/trends", label: "行情推新", icon: Table2, hint: "主动出击" },
   { href: "/products", label: "单品分析", icon: FlaskConical, hint: "拆一个品" },
 ];
