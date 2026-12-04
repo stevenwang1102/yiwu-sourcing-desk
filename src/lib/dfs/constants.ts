@@ -2,6 +2,7 @@ import { MARKETS } from "../markets";
 
 export const DFS_SESSION_KEY = "yixuan.dfs.session";
 export const DFS_SERP_SESSION_KEY = "yixuan.dfs.serp";
+export const DFS_PICK_SESSION_KEY = "yixuan.dfs.pick";
 
 /**
  * Google Ads geotarget criterion IDs. DataForSEO uses them as location_code.
@@ -74,14 +75,22 @@ export const TRENDS_RISING_CAP = 10;
 export const SERVER_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 export const BROWSER_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
-/** Live regular Google SERP. Depth 10 is one billed page; do not raise it. */
+/** Live regular Google SERP. Depth 10 is one billed page; do not raise it. Regular items have no product images. */
 export const SERP_ENDPOINT = "/v3/serp/google/organic/live/regular";
+/** Same organic SERP, advanced tier. This is what returns popular-product and per-result images. Depth stays 10. */
+export const SERP_ADVANCED_ENDPOINT = "/v3/serp/google/organic/live/advanced";
 export const SERP_DEVICE = "desktop" as const;
 export const SERP_DEPTH = 10;
 export const SERP_ORGANIC_CAP = 10;
 export const SERP_PAID_CAP = 30;
 export const SERP_FEATURED_CAP = 5;
 export const SERP_EXTRA_CAP = 10;
+/** Product-like rows kept from one organic SERP. Extra rows are omitted, not treated as zero sales. */
+export const SERP_PRODUCT_CAP = 20;
+/** Hotter measured words that may receive a SERP call in one 热度选品 run. */
+export const PICK_SERP_CAP = 5;
+/** Named listings kept per keyword. Further rows are omitted, not treated as zero sales. */
+export const PICK_PRODUCTS_PER_KEYWORD = 8;
 
 /** Labels for SERP item types we do not turn into organic or ad rows. Unknown types stay as the API string. */
 export const SERP_TYPE_LABELS: Record<string, string> = {

@@ -8,7 +8,7 @@ import { libraryDashboard } from "@/lib/dashboard-library";
 import { MARKETS } from "@/lib/markets";
 import { useStore } from "@/lib/storage";
 import { cn } from "cn";
-import { BarChart3, FileText, FlaskConical, Menu, Moon, Settings, Sparkles, Sun, Table2, X } from "lucide-react";
+import { BarChart3, FileText, FlaskConical, Menu, Moon, Search, Settings, Sparkles, Sun, Table2, X } from "lucide-react";
 import { useTheme } from "next-themes";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -20,6 +20,7 @@ const NAV = [
   { href: "/trends", label: "行情推新", icon: Table2, hint: "主动出击" },
   { href: "/products", label: "单品分析", icon: FlaskConical, hint: "拆一个品" },
   { href: "/report", label: "选品报告", icon: FileText, hint: "一页给同事" },
+  { href: "/pick", label: "热度选品", icon: Search, hint: "查热度推款" },
   { href: "/data", label: "数据工位", icon: FlaskConical, hint: "查词实测" },
 ];
 

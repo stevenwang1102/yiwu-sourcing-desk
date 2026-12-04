@@ -1,5 +1,5 @@
 import { SERVER_CACHE_TTL_MS } from "./constants";
-import type { DfsLookupResponse, DfsSerpItem, DfsSerpResponse } from "./types";
+import type { DfsLookupResponse, DfsSerpItem, DfsSerpProduct, DfsSerpResponse } from "./types";
 
 interface Entry {
   at: number;
@@ -19,6 +19,10 @@ function cloneItem(item: DfsSerpItem): DfsSerpItem {
   return { ...item };
 }
 
+function cloneProduct(item: DfsSerpProduct): DfsSerpProduct {
+  return { ...item };
+}
+
 function cloneSerp(body: DfsSerpResponse): DfsSerpResponse {
   return {
     ...body,
@@ -27,6 +31,7 @@ function cloneSerp(body: DfsSerpResponse): DfsSerpResponse {
     unrankedOrganic: body.unrankedOrganic.map(cloneItem),
     paid: body.paid.map(cloneItem),
     featured: body.featured.map(cloneItem),
+    products: (Array.isArray(body.products) ? body.products : []).map(cloneProduct),
     itemTypes: [...body.itemTypes],
     ignoredTypes: [...body.ignoredTypes],
     spell: body.spell ? { ...body.spell } : null,

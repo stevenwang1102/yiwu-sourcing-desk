@@ -1,6 +1,7 @@
 import "server-only";
 
 import { connection } from "next/server";
+import { executePick } from "./pick-run";
 import { executeAccount, executeLookup, executeSerp } from "./service";
 
 async function credentials() {
@@ -21,4 +22,8 @@ export async function runLookup(raw: unknown) {
 
 export async function runSerp(raw: unknown) {
   return executeSerp(raw, await credentials());
+}
+
+export async function runPick(raw: unknown) {
+  return executePick(raw, await credentials());
 }

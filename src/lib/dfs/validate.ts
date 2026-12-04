@@ -43,6 +43,8 @@ export interface ParsedSerp {
   cacheKey: string;
   device: typeof SERP_DEVICE;
   depth: typeof SERP_DEPTH;
+  /** Advanced is the image-capable organic SERP. Regular stays the data-desk default. */
+  tier: "regular" | "advanced";
 }
 
 export interface ParsedLookup {
@@ -166,8 +168,9 @@ function serpKeywordError(keyword: string) {
   return null;
 }
 
-export function serpCacheKey(locationCode: number, languageCode: string, keyword: string) {
-  return ["serp", String(locationCode), languageCode, keyword.toLowerCase(), SERP_DEVICE, String(SERP_DEPTH)].join("|");
+export function serpCacheKey(locationCode: number, languageCode: string, keyword: string, tier: "regular" | "advanced" = "regular") {
+  const base = ["serp", String(locationCode), languageCode, keyword.toLowerCase(), SERP_DEVICE, String(SERP_DEPTH)].join("|");
+  return tier === "advanced" ? `${base}|advanced` : base;
 }
 
 /** One keyword, one market. Device and depth are fixed here so a request cannot ask for a more expensive SERP. */
@@ -196,6 +199,7 @@ export function parseSerpInput(raw: unknown): { ok: true; value: ParsedSerp } | 
   const keyword = pieces[0];
   const error = serpKeywordError(keyword);
   if (error) return { ok: false, message: error };
+  const tier = body.images === true ? "advanced" : "regular";
 
   return {
     ok: true,
@@ -207,9 +211,10 @@ export function parseSerpInput(raw: unknown): { ok: true; value: ParsedSerp } | 
       languageLabel: languageLabel(languageCode),
       keyword,
       refresh: body.refresh === true,
-      cacheKey: serpCacheKey(market.locationCode, languageCode, keyword),
+      cacheKey: serpCacheKey(market.locationCode, languageCode, keyword, tier),
       device: SERP_DEVICE,
       depth: SERP_DEPTH,
+      tier,
     },
   };
 }

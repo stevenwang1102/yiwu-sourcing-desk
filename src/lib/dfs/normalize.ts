@@ -1,5 +1,5 @@
-import { DFS_MODES, IDEAS_ROW_CAP, RELATED_LIMIT, SERP_EXTRA_CAP, SERP_FEATURED_CAP, SERP_ORGANIC_CAP, SERP_PAID_CAP, TRENDS_RISING_CAP, TRENDS_TOP_CAP, pricePath, type DfsMode } from "./constants";
-import type { DfsKeywordRow, DfsPriceQuote, DfsSerpItem } from "./types";
+import { DFS_MODES, IDEAS_ROW_CAP, RELATED_LIMIT, SERP_EXTRA_CAP, SERP_FEATURED_CAP, SERP_ORGANIC_CAP, SERP_PAID_CAP, SERP_PRODUCT_CAP, TRENDS_RISING_CAP, TRENDS_TOP_CAP, pricePath, type DfsMode } from "./constants";
+import type { DfsKeywordRow, DfsListedPrice, DfsPriceQuote, DfsSerpItem, DfsSerpProduct } from "./types";
 import { emptyVolumeWindow, monthStamp, readMonthlySearches, type DfsVolumeWindow } from "./volume-window";
 
 export interface Envelope {
@@ -312,6 +312,160 @@ function httpUrl(value: unknown) {
   return text;
 }
 
+const IMAGE_FIELDS = ["image_url", "product_image_url", "thumbnail_url", "thumbnail", "main_image"] as const;
+const CLICK_HOST = /\.(?:googleadservices|doubleclick)\.[a-z.]+$|^(?:googleadservices|doubleclick)\.[a-z.]+$/i;
+const GOOGLE_PAGE_HOST = /^(?:www\.)?google\./i;
+const CLICK_PATH = /^\/(goto|aclk|url|imgres|search|pagead)(\/|$)/i;
+
+/**
+ * An image src the browser can request.
+ * Google click and redirect URLs are not used as the picture.
+ * An image field that is itself a Google `/imgres` link may carry `imgurl=`; that address is already in the payload, so it can be shown.
+ * Listing links are never passed here, so a `google.com/goto` result link is not turned into a photo.
+ * A protocol-relative image URL is given an https scheme so it can be shown.
+ */
+export function displayableImageUrl(value: unknown, unpack = true) {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 4000) return null;
+  const absolute = trimmed.startsWith("//") ? `https:${trimmed}` : trimmed;
+  let parsed: URL;
+  try {
+    parsed = new URL(absolute);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+  const host = parsed.hostname.toLowerCase();
+  if (CLICK_HOST.test(host)) return null;
+  if (GOOGLE_PAGE_HOST.test(host) && (CLICK_PATH.test(parsed.pathname) || parsed.searchParams.has("adurl"))) {
+    if (unpack && /^\/imgres(\/|$)/i.test(parsed.pathname)) {
+      const inner = parsed.searchParams.get("imgurl");
+      if (inner) return displayableImageUrl(inner, false);
+    }
+    return null;
+  }
+  return absolute;
+}
+
+/**
+ * Price already on this SERP item.
+ * `displayed_price` is kept as written. `current` is kept only when it is a finite number above 0.
+ * `regular` is not used in place of a missing current. Nothing is converted.
+ */
+export function readListedPrice(record: Record<string, unknown> | null): DfsListedPrice | null {
+  if (!record) return null;
+  const price = asRecord(record.price);
+  if (!price) return null;
+  const displayedRaw = typeof price.displayed_price === "string" ? price.displayed_price.trim() : "";
+  const displayed = displayedRaw || null;
+  const current = price.current;
+  const amount = typeof current === "number" && Number.isFinite(current) && current > 0 ? current : null;
+  const currencyRaw = typeof price.currency === "string" ? price.currency.trim() : "";
+  const currency = currencyRaw || null;
+  if (!displayed && amount == null) return null;
+  return { displayed, amount, currency };
+}
+
+function imageHost(url: string) {
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+/** A file name the browser can treat as a picture. A product page is not one. */
+function looksLikeImageFile(url: string) {
+  try {
+    return /\.(?:avif|bmp|gif|jpe?g|png|webp)$/i.test(new URL(url).pathname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Google shopping thumbs and DataForSEO's compressed CDN copy are small.
+ * Stretching one of those to fill the frame is what makes the product look soft.
+ */
+function isCompressedThumb(url: string) {
+  const host = imageHost(url);
+  if (/^encrypted-tbn\d*\.gstatic\.com$/.test(host)) return true;
+  if (host === "api.dataforseo.com" && url.includes("/cdn/")) return true;
+  if (!/googleusercontent\.com$|ggpht\.com$/.test(host)) return false;
+  const size = url.match(/(?:[=/&-])[swh](\d{1,4})(?!\d)/i);
+  return Boolean(size && Number(size[1]) > 0 && Number(size[1]) < 480);
+}
+
+function imageSharpness(url: string) {
+  if (isCompressedThumb(url)) return 1;
+  if (looksLikeImageFile(url)) return 3;
+  if (/googleusercontent\.com$|ggpht\.com$/.test(imageHost(url))) return 3;
+  return 2;
+}
+
+function rememberImage(candidates: string[], value: unknown) {
+  const url = displayableImageUrl(value);
+  if (url && !candidates.includes(url)) candidates.push(url);
+}
+
+/**
+ * One picture from this same item.
+ * A full image file or a large Google-hosted image beats a compressed thumbnail.
+ * A product-page URL is not a picture. Another item's image is never consulted.
+ */
+export function readItemImageUrl(record: Record<string, unknown> | null) {
+  if (!record) return null;
+  const candidates: string[] = [];
+  for (const field of ["original_image_url", "original_image", ...IMAGE_FIELDS]) {
+    rememberImage(candidates, record[field]);
+  }
+  const direct = displayableImageUrl(record.image);
+  if (direct) rememberImage(candidates, direct);
+  const imageRecord = asRecord(record.image);
+  if (imageRecord) {
+    rememberImage(candidates, imageRecord.image_url);
+    rememberImage(candidates, imageRecord.src);
+    const nestedUrl = displayableImageUrl(imageRecord.url);
+    if (nestedUrl && (looksLikeImageFile(nestedUrl) || !isCompressedThumb(nestedUrl) && /googleusercontent\.com$|ggpht\.com$/.test(imageHost(nestedUrl)))) {
+      rememberImage(candidates, nestedUrl);
+    }
+  }
+  if (Array.isArray(record.images)) {
+    for (const item of record.images) {
+      const entry = asRecord(item);
+      if (!entry) {
+        rememberImage(candidates, item);
+        continue;
+      }
+      rememberImage(candidates, entry.image_url);
+      rememberImage(candidates, entry.thumbnail);
+      rememberImage(candidates, entry.src);
+      const original = displayableImageUrl(entry.url);
+      if (original && (looksLikeImageFile(original) || /googleusercontent\.com$|ggpht\.com$/.test(imageHost(original)) && !isCompressedThumb(original))) {
+        rememberImage(candidates, original);
+      }
+    }
+  }
+  if (!candidates.length) return null;
+  return candidates.reduce((best, url) => imageSharpness(url) > imageSharpness(best) ? url : best);
+}
+
+/**
+ * Keep the API url as written. `marketplace_url` is used only when `url` is absent.
+ * `domain` is copied from the API field and is never parsed out of a redirect.
+ */
+function pushSerpProduct(products: DfsSerpProduct[], value: unknown, kind: DfsSerpProduct["kind"]) {
+  const record = asRecord(value);
+  if (!record) return;
+  const title = cleanSerpText(record.title, 500);
+  const primary = httpUrl(record.url);
+  const url = primary ?? httpUrl(record.marketplace_url);
+  const domain = cleanSerpText(record.domain, 200);
+  if (!title && !url) return;
+  products.push({ kind, title, url, domain, imageUrl: readItemImageUrl(record), listedPrice: readListedPrice(record) });
+}
+
 function positiveRank(value: unknown) {
   if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) return null;
   return value;
@@ -333,6 +487,8 @@ function readSerpItem(value: unknown, kind: DfsSerpItem["kind"]): DfsSerpItem | 
     url,
     domain,
     description,
+    imageUrl: readItemImageUrl(record),
+    listedPrice: readListedPrice(record),
   };
 }
 
@@ -346,6 +502,7 @@ export interface NormalizedSerp {
   unrankedOrganic: DfsSerpItem[];
   paid: DfsSerpItem[];
   featured: DfsSerpItem[];
+  products: DfsSerpProduct[];
   paidTruncated: boolean;
   itemTypes: string[];
   ignoredTypes: string[];
@@ -364,6 +521,7 @@ export function emptySerp(): NormalizedSerp {
     unrankedOrganic: [],
     paid: [],
     featured: [],
+    products: [],
     paidTruncated: false,
     itemTypes: [],
     ignoredTypes: [],
@@ -384,11 +542,28 @@ export function normalizeSerp(result: unknown): NormalizedSerp {
   const unrankedOrganic: DfsSerpItem[] = [];
   const paid: DfsSerpItem[] = [];
   const featured: DfsSerpItem[] = [];
+  const products: DfsSerpProduct[] = [];
   const ignored = new Set<string>();
   const items = Array.isArray(root.items) ? root.items : [];
   for (const item of items) {
     const record = asRecord(item);
     const type = typeof record?.type === "string" ? record.type.trim() : "";
+    if (type === "shopping" || type === "popular_products") {
+      const kind = type === "shopping" ? "shopping" : "popular_products";
+      const nested = Array.isArray(record?.items) ? record.items : [];
+      for (const child of nested) {
+        if (products.length >= SERP_PRODUCT_CAP) break;
+        pushSerpProduct(products, child, kind);
+      }
+      ignored.add(type);
+      continue;
+    }
+    if (type === "shopping_element" || type === "popular_products_element") {
+      const kind = type === "shopping_element" ? "shopping" : "popular_products";
+      if (products.length < SERP_PRODUCT_CAP) pushSerpProduct(products, record, kind);
+      ignored.add(type);
+      continue;
+    }
     if (type === "organic") {
       const row = readSerpItem(record, "organic");
       if (!row) continue;
@@ -435,6 +610,7 @@ export function normalizeSerp(result: unknown): NormalizedSerp {
     unrankedOrganic: takeCap(unrankedOrganic, SERP_EXTRA_CAP).rows,
     paid: takeCap(paid, SERP_PAID_CAP).rows,
     featured: takeCap(featured, SERP_FEATURED_CAP).rows,
+    products,
     paidTruncated: paid.length > SERP_PAID_CAP,
     itemTypes: [...new Set(itemTypes)].slice(0, 40),
     ignoredTypes: [...ignored].slice(0, 40),
