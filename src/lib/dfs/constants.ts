@@ -2,6 +2,7 @@ import { MARKETS } from "../markets";
 
 export const DFS_SESSION_KEY = "yixuan.dfs.session";
 export const DFS_SERP_SESSION_KEY = "yixuan.dfs.serp";
+export const DFS_PICK_SESSION_KEY = "yixuan.dfs.pick";
 
 /**
  * Google Ads geotarget criterion IDs. DataForSEO uses them as location_code.
@@ -82,6 +83,12 @@ export const SERP_ORGANIC_CAP = 10;
 export const SERP_PAID_CAP = 30;
 export const SERP_FEATURED_CAP = 5;
 export const SERP_EXTRA_CAP = 10;
+/** Product-like rows kept from one organic SERP. Extra rows are omitted, not treated as zero sales. */
+export const SERP_PRODUCT_CAP = 20;
+/** Hotter measured words that may receive a SERP call in one 热度选品 run. */
+export const PICK_SERP_CAP = 5;
+/** Named listings kept per keyword. Further rows are omitted, not treated as zero sales. */
+export const PICK_PRODUCTS_PER_KEYWORD = 8;
 
 /** Labels for SERP item types we do not turn into organic or ad rows. Unknown types stay as the API string. */
 export const SERP_TYPE_LABELS: Record<string, string> = {

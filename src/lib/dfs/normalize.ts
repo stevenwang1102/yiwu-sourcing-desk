@@ -1,5 +1,5 @@
-import { DFS_MODES, IDEAS_ROW_CAP, RELATED_LIMIT, SERP_EXTRA_CAP, SERP_FEATURED_CAP, SERP_ORGANIC_CAP, SERP_PAID_CAP, TRENDS_RISING_CAP, TRENDS_TOP_CAP, pricePath, type DfsMode } from "./constants";
-import type { DfsKeywordRow, DfsPriceQuote, DfsSerpItem } from "./types";
+import { DFS_MODES, IDEAS_ROW_CAP, RELATED_LIMIT, SERP_EXTRA_CAP, SERP_FEATURED_CAP, SERP_ORGANIC_CAP, SERP_PAID_CAP, SERP_PRODUCT_CAP, TRENDS_RISING_CAP, TRENDS_TOP_CAP, pricePath, type DfsMode } from "./constants";
+import type { DfsKeywordRow, DfsPriceQuote, DfsSerpItem, DfsSerpProduct } from "./types";
 import { emptyVolumeWindow, monthStamp, readMonthlySearches, type DfsVolumeWindow } from "./volume-window";
 
 export interface Envelope {
@@ -312,6 +312,21 @@ function httpUrl(value: unknown) {
   return text;
 }
 
+/**
+ * Keep the API url as written. `marketplace_url` is used only when `url` is absent.
+ * `domain` is copied from the API field and is never parsed out of a redirect.
+ */
+function pushSerpProduct(products: DfsSerpProduct[], value: unknown, kind: DfsSerpProduct["kind"]) {
+  const record = asRecord(value);
+  if (!record) return;
+  const title = cleanSerpText(record.title, 500);
+  const primary = httpUrl(record.url);
+  const url = primary ?? httpUrl(record.marketplace_url);
+  const domain = cleanSerpText(record.domain, 200);
+  if (!title && !url) return;
+  products.push({ kind, title, url, domain });
+}
+
 function positiveRank(value: unknown) {
   if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) return null;
   return value;
@@ -346,6 +361,7 @@ export interface NormalizedSerp {
   unrankedOrganic: DfsSerpItem[];
   paid: DfsSerpItem[];
   featured: DfsSerpItem[];
+  products: DfsSerpProduct[];
   paidTruncated: boolean;
   itemTypes: string[];
   ignoredTypes: string[];
@@ -364,6 +380,7 @@ export function emptySerp(): NormalizedSerp {
     unrankedOrganic: [],
     paid: [],
     featured: [],
+    products: [],
     paidTruncated: false,
     itemTypes: [],
     ignoredTypes: [],
@@ -384,11 +401,28 @@ export function normalizeSerp(result: unknown): NormalizedSerp {
   const unrankedOrganic: DfsSerpItem[] = [];
   const paid: DfsSerpItem[] = [];
   const featured: DfsSerpItem[] = [];
+  const products: DfsSerpProduct[] = [];
   const ignored = new Set<string>();
   const items = Array.isArray(root.items) ? root.items : [];
   for (const item of items) {
     const record = asRecord(item);
     const type = typeof record?.type === "string" ? record.type.trim() : "";
+    if (type === "shopping" || type === "popular_products") {
+      const kind = type === "shopping" ? "shopping" : "popular_products";
+      const nested = Array.isArray(record?.items) ? record.items : [];
+      for (const child of nested) {
+        if (products.length >= SERP_PRODUCT_CAP) break;
+        pushSerpProduct(products, child, kind);
+      }
+      ignored.add(type);
+      continue;
+    }
+    if (type === "shopping_element" || type === "popular_products_element") {
+      const kind = type === "shopping_element" ? "shopping" : "popular_products";
+      if (products.length < SERP_PRODUCT_CAP) pushSerpProduct(products, record, kind);
+      ignored.add(type);
+      continue;
+    }
     if (type === "organic") {
       const row = readSerpItem(record, "organic");
       if (!row) continue;
@@ -435,6 +469,7 @@ export function normalizeSerp(result: unknown): NormalizedSerp {
     unrankedOrganic: takeCap(unrankedOrganic, SERP_EXTRA_CAP).rows,
     paid: takeCap(paid, SERP_PAID_CAP).rows,
     featured: takeCap(featured, SERP_FEATURED_CAP).rows,
+    products,
     paidTruncated: paid.length > SERP_PAID_CAP,
     itemTypes: [...new Set(itemTypes)].slice(0, 40),
     ignoredTypes: [...ignored].slice(0, 40),

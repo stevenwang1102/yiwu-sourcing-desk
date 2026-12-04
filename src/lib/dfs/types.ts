@@ -68,6 +68,16 @@ export interface DfsSerpItem {
   description: string | null;
 }
 
+/** A shopping or popular-product element from the organic SERP. URLs are not rewritten. */
+export interface DfsSerpProduct {
+  kind: "shopping" | "popular_products";
+  title: string | null;
+  /** HTTP URL exactly as returned. A google.com/goto link stays that link. */
+  url: string | null;
+  /** The API `domain` field only. Not derived from the URL. */
+  domain: string | null;
+}
+
 export interface DfsSerpResponse {
   ok: true;
   keyword: string;
@@ -84,6 +94,8 @@ export interface DfsSerpResponse {
   unrankedOrganic: DfsSerpItem[];
   paid: DfsSerpItem[];
   featured: DfsSerpItem[];
+  /** Shopping and popular-product elements when the organic SERP actually returned them. */
+  products: DfsSerpProduct[];
   paidTruncated: boolean;
   itemTypes: string[];
   ignoredTypes: string[];

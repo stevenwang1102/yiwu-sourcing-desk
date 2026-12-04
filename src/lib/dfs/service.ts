@@ -362,6 +362,7 @@ export async function executeSerp(raw: unknown, options: ServiceOptions) {
     unrankedOrganic: serp.unrankedOrganic,
     paid: serp.paid,
     featured: serp.featured,
+    products: serp.products,
     paidTruncated: serp.paidTruncated,
     itemTypes: serp.itemTypes,
     ignoredTypes: serp.ignoredTypes,
