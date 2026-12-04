@@ -5,7 +5,6 @@ import { FieldSelect, LinkButton, ProvBadge } from "@/components/bits";
 import { Button } from "@/components/ui/button";
 import { enabledCategories } from "@/lib/categories";
 import { libraryDashboard } from "@/lib/dashboard-library";
-import { PRODUCTS } from "@/lib/catalog";
 import { MARKETS } from "@/lib/markets";
 import { useStore } from "@/lib/storage";
 import { cn } from "cn";
@@ -35,7 +34,6 @@ export function Shell({ children }: { children: React.ReactNode }) {
     measured: state.measured,
     market: workspace.market,
     category: workspace.category,
-    products: PRODUCTS.filter((product) => settings.categories.includes(product.category)),
     settings,
   }).keywordCount;
   const libraryCount = state.measured.length;
