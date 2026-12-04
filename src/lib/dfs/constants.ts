@@ -75,8 +75,10 @@ export const TRENDS_RISING_CAP = 10;
 export const SERVER_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 export const BROWSER_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
-/** Live regular Google SERP. Depth 10 is one billed page; do not raise it. */
+/** Live regular Google SERP. Depth 10 is one billed page; do not raise it. Regular items have no product images. */
 export const SERP_ENDPOINT = "/v3/serp/google/organic/live/regular";
+/** Same organic SERP, advanced tier. This is what returns popular-product and per-result images. Depth stays 10. */
+export const SERP_ADVANCED_ENDPOINT = "/v3/serp/google/organic/live/advanced";
 export const SERP_DEVICE = "desktop" as const;
 export const SERP_DEPTH = 10;
 export const SERP_ORGANIC_CAP = 10;

@@ -1,5 +1,5 @@
 import { clearLookupCache, storeLookup, storeSerp, takeCachedLookup, takeCachedSerp } from "./cache";
-import { SERP_DEPTH, SERP_DEVICE, SERP_ENDPOINT, endpointPath, modeById, serpTypeLabel } from "./constants";
+import { SERP_ADVANCED_ENDPOINT, SERP_DEPTH, SERP_DEVICE, SERP_ENDPOINT, endpointPath, modeById, serpTypeLabel } from "./constants";
 import { MISSING_CREDENTIALS_MESSAGE, explainDfsFailure } from "./messages";
 import { emptySerp, normalizeByMode, normalizeSerp, parseAccount, readEnvelope, type NormalizedSerp } from "./normalize";
 import type { DfsAccountResponse, DfsLookupResponse, DfsPublicError, DfsSerpResponse } from "./types";
@@ -330,7 +330,7 @@ export async function executeSerp(raw: unknown, options: ServiceOptions) {
   }
   const called = await callApi(
     { ...options, login: creds.login, password: creds.password },
-    SERP_ENDPOINT,
+    parsed.value.tier === "advanced" ? SERP_ADVANCED_ENDPOINT : SERP_ENDPOINT,
     { method: "POST", body: serpTaskBody(parsed.value.keyword, parsed.value.locationCode, parsed.value.languageCode), timeoutMs: 110_000 },
   );
   if (!called.ok) return called.result;

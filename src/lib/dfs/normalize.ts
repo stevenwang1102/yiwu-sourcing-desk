@@ -319,11 +319,12 @@ const CLICK_PATH = /^\/(goto|aclk|url|imgres|search|pagead)(\/|$)/i;
 
 /**
  * An image src the browser can request.
- * Google click and redirect URLs (goto, aclk, url, imgres) are not images.
- * The query string of those redirects is not unpacked into a different picture.
+ * Google click and redirect URLs are not used as the picture.
+ * An image field that is itself a Google `/imgres` link may carry `imgurl=`; that address is already in the payload, so it can be shown.
+ * Listing links are never passed here, so a `google.com/goto` result link is not turned into a photo.
  * A protocol-relative image URL is given an https scheme so it can be shown.
  */
-export function displayableImageUrl(value: unknown) {
+export function displayableImageUrl(value: unknown, unpack = true) {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
   if (!trimmed || trimmed.length > 4000) return null;
@@ -337,7 +338,13 @@ export function displayableImageUrl(value: unknown) {
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
   const host = parsed.hostname.toLowerCase();
   if (CLICK_HOST.test(host)) return null;
-  if (GOOGLE_PAGE_HOST.test(host) && (CLICK_PATH.test(parsed.pathname) || parsed.searchParams.has("adurl"))) return null;
+  if (GOOGLE_PAGE_HOST.test(host) && (CLICK_PATH.test(parsed.pathname) || parsed.searchParams.has("adurl"))) {
+    if (unpack && /^\/imgres(\/|$)/i.test(parsed.pathname)) {
+      const inner = parsed.searchParams.get("imgurl");
+      if (inner) return displayableImageUrl(inner, false);
+    }
+    return null;
+  }
   return absolute;
 }
 

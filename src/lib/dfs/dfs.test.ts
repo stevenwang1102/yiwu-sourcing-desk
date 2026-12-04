@@ -833,6 +833,39 @@ test("serp stub reports availability without calling a provider", () => {
   assert.match(rejected.message, /不会扣费/);
 });
 
+test("an image-capable serp does not reuse a regular result and does not raise depth", async () => {
+  clearLookupCache();
+  const calls: string[] = [];
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const url = String(input);
+    calls.push(url);
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) as Array<Record<string, unknown>> : [];
+    const task = body[0] ?? {};
+    assert.equal(task.device, "desktop");
+    assert.equal(task.depth, 10);
+    assert.equal("calculate_rectangles" in task, false);
+    assert.equal("resolve_goto_urls" in task, false);
+    assert.equal(body.length, 1);
+    return Response.json(envelope([{
+      keyword: "cup",
+      item_types: ["organic"],
+      items: [{ type: "organic", rank_group: 1, title: "Cup", url: "https://example.com/cup", domain: "example.com" }],
+    }], 0.002));
+  };
+  const options = { login: LOGIN, password: PASSWORD, fetchImpl, now: () => Date.parse("2026-12-04T04:00:00.000Z") };
+  const regular = await executeSerp({ marketId: "US", languageCode: "en", text: "cup" }, options);
+  const pictured = await executeSerp({ marketId: "US", languageCode: "en", text: "cup", images: true }, options);
+  assert.equal(regular.body.ok, true);
+  assert.equal(pictured.body.ok, true);
+  assert.deepEqual(calls.map((url) => url.replace("https://api.dataforseo.com", "")), [
+    "/v3/serp/google/organic/live/regular",
+    "/v3/serp/google/organic/live/advanced",
+  ]);
+  const again = await executeSerp({ marketId: "US", languageCode: "en", text: "cup", images: true }, options);
+  assert.equal(calls.length, 2);
+  assert.equal(again.body.ok && again.body.reused, true);
+});
+
 test("an auth failure is Chinese and does not invent rows", async () => {
   clearLookupCache();
   const fetchImpl: typeof fetch = async () => Response.json({ status_code: 40100, status_message: "Unauthorized." }, { status: 401 });

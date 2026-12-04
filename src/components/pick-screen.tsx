@@ -132,7 +132,7 @@ export function PickScreen() {
 
   const setupBlocked = account?.ok === false && account.code !== "network";
   const canSearch = !checking && account != null && !setupBlocked && marketId !== "unset" && Boolean(languageCode) && Boolean(text.trim());
-  const result = session?.response ?? null;
+  const result = session?.response.serpTier === "advanced" ? session.response : null;
 
   return (
     <div className="space-y-5">
@@ -204,7 +204,7 @@ export function PickScreen() {
           <ul className="mt-1 list-disc space-y-1 pl-5 text-muted-foreground">
             {preview.lines.map((line) => <li key={line}>{line}</li>)}
           </ul>
-          <p className="mt-1 text-muted-foreground">搜索结果最多 {PICK_SERP_CAP} 个词。购物结果优先；接口没给商品时，用搜索列表，并写明需要核实。不会把 google.com/goto 改写成猜测的域名。</p>
+          <p className="mt-1 text-muted-foreground">搜索结果最多 {PICK_SERP_CAP} 个词，用的是带商品图的完整搜索结果。普通结果没有图片。有图片的热门商品优先，否则用该条结果自带的图片。没有图片才标无图。不会把 google.com/goto 改写成猜测的域名。以前留下的无图结果不会再当作这次的结果。</p>
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
           <Button disabled={!canSearch || running} onClick={() => void runPick(false)}>
@@ -224,7 +224,10 @@ export function PickScreen() {
           ) : null}
           {account && !account.ok ? <p>{account.message}</p> : null}
           <p>{statusText}</p>
-          {session ? <p>下面如果有表，是本浏览器留下的上次结果。打开页面没有为了显示它再向 DataForSEO 查词或查搜索结果，也不会把它再写入实测词表。</p> : null}
+          {session?.response.serpTier === "advanced" ? <p>下面如果有表，是本浏览器留下的上次结果。打开页面没有为了显示它再向 DataForSEO 查词或查搜索结果，也不会把它再写入实测词表。</p> : null}
+          {session && session.response.serpTier !== "advanced" ? (
+            <p>这台浏览器还留着加上主图之前的结果，那些款没有图片。打开本页不会重新查询，也不会扣费。点「开始选品（会计费）」会重新查带图片的搜索结果。</p>
+          ) : null}
         </div>
       </Card>
       {result ? <PickResult result={result} /> : null}

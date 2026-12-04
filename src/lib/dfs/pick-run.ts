@@ -153,7 +153,7 @@ export async function executePick(raw: unknown, options: ServiceOptions) {
   const hotCount = countHotKeywords(volume.body.rows);
   const serps: DfsSerpResponse[] = [];
   for (const keyword of serpKeywords) {
-    const serp = await executeSerp({ ...lookupBase, text: keyword }, options);
+    const serp = await executeSerp({ ...lookupBase, text: keyword, images: true }, options);
     if (!serp.body.ok) {
       steps.push({ id: "serp", label: "搜索结果", keyword, charged: false, reused: false, cost: null, ok: false });
       continue;
@@ -189,6 +189,7 @@ export async function executePick(raw: unknown, options: ServiceOptions) {
     chargedSteps: counts.chargedSteps,
     reusedSteps: counts.reusedSteps,
     maxSteps: pickBillPreview(value.kind).maxSteps,
+    serpTier: "advanced",
     volume: volume.body,
     message: describeRun({
       parsed: value,

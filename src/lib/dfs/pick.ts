@@ -110,6 +110,8 @@ export interface PickSuccess {
   chargedSteps: number;
   reusedSteps: number;
   maxSteps: number;
+  /** Search results for this run came from the image-capable organic SERP. Older saved runs omit this. */
+  serpTier: "advanced";
   volume: DfsLookupResponse;
   message: string;
   fetchedAt: string;
@@ -182,7 +184,7 @@ export function selectSerpKeywords(rows: DfsKeywordRow[]) {
 }
 
 export function pickBillPreview(kind: PickKind) {
-  const serp = `最多 ${PICK_SERP_CAP} 次 Google 桌面搜索结果（深度 10）。只查实测热度大于 0 的词，按近 3 个月均、否则最近一个月、否则月均，从高到低。热度是 0 或未知的词不查。购物结果会优先用；没有的话用搜索列表，并标明这不是已核实销量。`;
+  const serp = `最多 ${PICK_SERP_CAP} 次带商品图的 Google 桌面搜索（深度 10，完整结果）。普通搜索结果没有图片，所以这里用这一档。只查实测热度大于 0 的词，按近 3 个月均、否则最近一个月、否则月均，从高到低。热度是 0 或未知的词不查。有图片的热门商品优先；否则用该条结果自带的图片。`;
   const cache = "相同条件如果服务器刚查过，或本浏览器 24 小时内查过，会复用，不再次扣费。点「重新请求（会计费）」才会绕过缓存再查。";
   const free = "打开本页只核对账户，不创建关键字任务，也不查搜索结果。";
   if (kind === "exact") {
@@ -253,9 +255,11 @@ export function parsePickRequest(raw: unknown): { ok: true; value: ParsedPick } 
   };
 }
 
+export const PICK_CACHE_VERSION = "2";
+
 export function pickInputKey(kind: PickKind, locationCode: number, languageCode: string, keywords: string[]) {
   const words = keywords.map((item) => item.toLowerCase()).sort((a, b) => a.localeCompare(b, "en"));
-  return ["pick", kind, String(locationCode), languageCode, words.join("\n")].join("|");
+  return ["pick", PICK_CACHE_VERSION, kind, String(locationCode), languageCode, words.join("\n")].join("|");
 }
 
 export function canReusePickBrowser(session: { savedAt: string; cacheKey: string } | null, cacheKey: string, now = Date.now()) {
@@ -348,9 +352,9 @@ function namedOrganic(items: Array<DfsSerpItem | null>): NamedListing[] {
 }
 
 /**
- * Prefer shopping and popular-product titles when the SERP returned any.
- * Otherwise use organic titles and label them as search listings.
- * Paid ads are not recommendations. Redirect URLs are copied, not unwrapped.
+ * Product cards that already have a picture come first.
+ * A shopping card with no image must not hide an organic result that brought its own thumbnail.
+ * Paid ads are not recommendations. Redirect listing URLs are copied, not unwrapped.
  */
 export function listingsForSerp(serp: DfsSerpResponse): { listings: NamedListing[]; truncated: boolean; fromProducts: boolean } {
   const products = Array.isArray(serp.products) ? serp.products : [];
@@ -365,22 +369,24 @@ export function listingsForSerp(serp: DfsSerpResponse): { listings: NamedListing
       kind: item.kind,
     });
   }
-  if (namedProducts.length) {
-    return {
-      listings: namedProducts.slice(0, PICK_PRODUCTS_PER_KEYWORD),
-      truncated: namedProducts.length > PICK_PRODUCTS_PER_KEYWORD,
-      fromProducts: true,
-    };
-  }
   const organic = namedOrganic([
     ...serp.organicSlots,
     ...serp.extraOrganic,
     ...serp.unrankedOrganic,
   ]);
+  const picturedProducts = namedProducts.filter((item) => item.imageUrl);
+  const picturedOrganic = organic.filter((item) => item.imageUrl);
+  const chosen = picturedProducts.length
+    ? { listings: picturedProducts, fromProducts: true }
+    : picturedOrganic.length
+      ? { listings: picturedOrganic, fromProducts: false }
+      : namedProducts.length
+        ? { listings: namedProducts, fromProducts: true }
+        : { listings: organic, fromProducts: false };
   return {
-    listings: organic.slice(0, PICK_PRODUCTS_PER_KEYWORD),
-    truncated: organic.length > PICK_PRODUCTS_PER_KEYWORD,
-    fromProducts: false,
+    listings: chosen.listings.slice(0, PICK_PRODUCTS_PER_KEYWORD),
+    truncated: chosen.listings.length > PICK_PRODUCTS_PER_KEYWORD,
+    fromProducts: chosen.fromProducts,
   };
 }
 

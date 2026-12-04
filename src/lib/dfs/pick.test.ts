@@ -11,12 +11,15 @@ import { displayableImageUrl, normalizeSerp, readItemImageUrl } from "./normaliz
 import {
   PICK_BROWSE_REJECTION,
   buildRecommendations,
+  canReusePickBrowser,
   countHotKeywords,
   knownOrUnknown,
   listingsForSerp,
   measuredHeat,
   parsePickRequest,
   pickBillPreview,
+  pickInputKey,
+  PICK_CACHE_VERSION,
   salesLabel,
   selectSerpKeywords,
   selectVolumeKeywords,
@@ -265,12 +268,11 @@ test("shopping titles win, goto links stay, sales stay unknown, and the sample c
     organicSlots: normalized.organicSlots,
   });
   const built = buildRecommendations(volume, [response]);
-  assert.equal(built.recommendations.length, 2);
+  assert.equal(built.recommendations.length, 1);
   assert.equal(built.recommendations[0]?.title, "Acme Wireless Earbuds");
   assert.equal(built.recommendations[0]?.url, GOTO);
   assert.equal(built.recommendations[0]?.domain, "www.google.com");
   assert.equal(built.recommendations[0]?.imageUrl, "https://encrypted-tbn0.gstatic.com/shopping?q=tbn:acme");
-  assert.equal(built.recommendations[1]?.imageUrl, null);
   assert.equal(built.recommendations[0]?.sales, null);
   assert.equal(built.recommendations[0]?.recentAverage, null);
   assert.deepEqual(built.recommendations[0]?.missingMonths, [{ year: 2026, month: 2 }]);
@@ -346,8 +348,10 @@ test("a recommendation image comes only from a displayable image field", () => {
     url: "https://cdn.example/real-page",
     image_url: "https://www.google.com/imgres?imgurl=https%3A%2F%2Fshop.example%2Fphoto.jpg",
   });
-  assert.equal(viewer, null);
-  assert.equal(displayableImageUrl("https://www.google.com/imgres?imgurl=https%3A%2F%2Fshop.example%2Fphoto.jpg"), null);
+  assert.equal(viewer, "https://shop.example/photo.jpg");
+  assert.equal(displayableImageUrl("https://www.google.com/imgres?imgurl=https%3A%2F%2Fshop.example%2Fphoto.jpg"), "https://shop.example/photo.jpg");
+  assert.equal(displayableImageUrl("https://www.google.com/goto?url=https%3A%2F%2Fshop.example%2Fphoto.jpg"), null);
+  assert.equal(readItemImageUrl({ title: "Listing", url: GOTO }), null);
   assert.equal(displayableImageUrl("//encrypted-tbn0.gstatic.com/shopping?q=tbn:rel"), "https://encrypted-tbn0.gstatic.com/shopping?q=tbn:rel");
   assert.equal(displayableImageUrl("https://www.googleadservices.com/pagead/aclk?sa=l"), null);
 
@@ -390,6 +394,101 @@ test("a recommendation image comes only from a displayable image field", () => {
   assert.equal(JSON.stringify(built.recommendations).includes(PRODUCTS[0]?.nameZh ?? "磁吸"), false);
 });
 
+test("a saved regular result has no photo, and the advanced item keeps its own thumbnail and goto link", () => {
+  const saved = JSON.parse(readFileSync(join(dir, "../desk/seed/dfs-3c-serp.json"), "utf8")) as DfsSerpResponse;
+  const plain = buildRecommendations(volumeLookup([row({ keyword: "usb-c hub", monthlySearches: 40 })]), [{
+    ...saved,
+    products: saved.products ?? [],
+    organicSlots: saved.organicSlots.map((item) => item ? { ...item, imageUrl: item.imageUrl ?? null } : item),
+  }]);
+  assert.equal(plain.recommendations.length > 0, true);
+  assert.equal(plain.recommendations.every((item) => item.imageUrl == null), true);
+  assert.match(plain.recommendations[0]?.url ?? "", /google\.com\/goto/);
+  assert.equal(plain.recommendations[0]?.sales, null);
+
+  const thumb = "https://api.dataforseo.com/cdn/i/usb-hub.jpg";
+  const advanced = normalizeSerp([{
+    item_types: ["shopping", "popular_products", "organic", "images"],
+    items: [
+      {
+        type: "shopping",
+        title: "Shopping",
+        items: [{
+          type: "shopping_element",
+          title: "Hub without a picture",
+          url: "https://www.google.com/goto?url=shopping-token",
+          source: "Shop",
+        }],
+      },
+      {
+        type: "images",
+        title: "Images",
+        items: [{
+          type: "images_element",
+          alt: "Unrelated pack",
+          url: "https://images.example/unrelated.jpg",
+          image_url: "https://api.dataforseo.com/cdn/i/unrelated.jpg",
+        }],
+      },
+      {
+        type: "organic",
+        rank_group: 1,
+        title: saved.organicSlots[0]?.title,
+        url: saved.organicSlots[0]?.url,
+        domain: "google.com",
+        description: saved.organicSlots[0]?.description,
+        images: [{
+          type: "images_element",
+          alt: saved.organicSlots[0]?.title,
+          url: "https://merchant.example/hub",
+          image_url: thumb,
+        }],
+      },
+      {
+        type: "popular_products",
+        title: "Popular products",
+        items: [{
+          type: "popular_products_element",
+          title: "Anker hub",
+          url: "https://www.google.com/goto?url=popular-token",
+          domain: "google.com",
+          seller: "Anker",
+          image_url: "https://encrypted-tbn0.gstatic.com/shopping?q=tbn:hub",
+        }],
+      },
+    ],
+  }]);
+  assert.equal(advanced.organicSlots[0]?.imageUrl, thumb);
+  assert.equal(advanced.organicSlots[0]?.url, saved.organicSlots[0]?.url);
+  assert.equal(advanced.products[0]?.title, "Hub without a picture");
+  assert.equal(advanced.products[0]?.imageUrl, null);
+  assert.equal(advanced.products[1]?.imageUrl, "https://encrypted-tbn0.gstatic.com/shopping?q=tbn:hub");
+  assert.equal(JSON.stringify(advanced.organicSlots).includes("unrelated"), false);
+  const shown = listingsForSerp(serp({
+    products: advanced.products,
+    organicSlots: advanced.organicSlots,
+  }));
+  assert.equal(shown.listings[0]?.title, "Anker hub");
+  assert.equal(shown.listings[0]?.imageUrl, "https://encrypted-tbn0.gstatic.com/shopping?q=tbn:hub");
+  assert.equal(shown.listings.some((item) => item.title === "Hub without a picture"), false);
+  assert.equal(shown.listings.some((item) => item.imageUrl?.includes("unrelated")), false);
+
+  const onlyImagelessShopping = listingsForSerp(serp({
+    products: advanced.products.filter((item) => item.title === "Hub without a picture"),
+    organicSlots: advanced.organicSlots,
+  }));
+  assert.equal(onlyImagelessShopping.listings[0]?.title, saved.organicSlots[0]?.title);
+  assert.equal(onlyImagelessShopping.listings[0]?.imageUrl, thumb);
+  assert.equal(onlyImagelessShopping.listings[0]?.url, saved.organicSlots[0]?.url);
+
+  const fresh = pickInputKey("exact", 2804, "uk", ["earbuds"]);
+  assert.equal(fresh.startsWith(`pick|${PICK_CACHE_VERSION}|`), true);
+  assert.equal(canReusePickBrowser({
+    savedAt: "2026-12-04T02:00:00.000Z",
+    cacheKey: "pick|exact|2804|uk|earbuds",
+  }, fresh, Date.parse("2026-12-04T03:00:00.000Z")), false);
+});
+
 test("opening the page does not schedule a billed pick, and the copy keeps sources and unknown sales", () => {
   const screen = readFileSync(join(dir, "../../components/pick-screen.tsx"), "utf8");
   const page = readFileSync(join(dir, "../../app/pick/page.tsx"), "utf8");
@@ -417,6 +516,7 @@ test("opening the page does not schedule a billed pick, and the copy keeps sourc
   assert.match(screen, /开始选品（会计费）/);
   assert.match(screen, /重新请求（会计费）/);
   assert.match(screen, /无图/);
+  assert.match(screen, /加上主图之前/);
   assert.match(screen, /h-44 w-44/);
   assert.equal(screen.includes("unsplash"), false);
   assert.equal(screen.includes("picsum"), false);
@@ -512,7 +612,7 @@ test("a seed run expands, measures, recommends, and writes volume; exact words s
         },
       ], 0.05));
     }
-    if (url.endsWith("/v3/serp/google/organic/live/regular")) {
+    if (url.endsWith("/v3/serp/google/organic/live/advanced")) {
       assert.equal(task.language_code, "uk");
       assert.equal(task.location_code, 2804);
       assert.equal(task.device, "desktop");
@@ -558,6 +658,12 @@ test("a seed run expands, measures, recommends, and writes volume; exact words s
           title: "Search listing",
           url: "https://www.google.com/goto?url=https%3A%2F%2Fother.example%2Fitem",
           domain: "www.google.com",
+          images: [{
+            type: "images_element",
+            alt: "Search listing",
+            url: "https://other.example/item",
+            image_url: "https://api.dataforseo.com/cdn/i/earbuds.jpg",
+          }],
         }],
       }], 0.002));
     }
@@ -575,8 +681,8 @@ test("a seed run expands, measures, recommends, and writes volume; exact words s
   assert.deepEqual(calls.map((call) => call.url.replace("https://api.dataforseo.com", "")), [
     "/v3/keywords_data/google_ads/keywords_for_keywords/live",
     "/v3/keywords_data/google_ads/search_volume/live",
-    "/v3/serp/google/organic/live/regular",
-    "/v3/serp/google/organic/live/regular",
+    "/v3/serp/google/organic/live/advanced",
+    "/v3/serp/google/organic/live/advanced",
   ]);
   assert.equal(calls.filter((call) => call.url.includes("related_keywords") || call.url.includes("google_trends")).length, 0);
   assert.deepEqual(seed.body.expandedKeywords, ["wireless earbuds"]);
@@ -600,7 +706,7 @@ test("a seed run expands, measures, recommends, and writes volume; exact words s
   assert.equal(JSON.stringify(seed.body.recommendations).includes("19.99"), false);
   const listing = seed.body.recommendations.find((item) => item.keyword === "earbuds");
   assert.equal(listing?.listingKind, "organic");
-  assert.equal(listing?.imageUrl, null);
+  assert.equal(listing?.imageUrl, "https://api.dataforseo.com/cdn/i/earbuds.jpg");
   assert.equal(listing?.url, "https://www.google.com/goto?url=https%3A%2F%2Fother.example%2Fitem");
   assert.equal(listing?.recentAverage, null);
   assert.equal(listing?.latestMonth?.volume, 6);
@@ -615,6 +721,7 @@ test("a seed run expands, measures, recommends, and writes volume; exact words s
   assert.equal(hot?.monthlySearches, 40);
   assert.equal(seed.body.volume.rows.find((item) => item.keyword === "wireless earbuds")?.volumeWindow.months[1]?.volume, 0);
   assert.equal(hot?.serpCalled, true);
+  assert.equal(seed.body.serpTier, "advanced");
   assert.equal(seed.body.chargedSteps, 4);
   assert.equal(JSON.stringify(seed.body).includes(PASSWORD), false);
 
