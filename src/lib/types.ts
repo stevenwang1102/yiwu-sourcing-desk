@@ -220,10 +220,28 @@ export interface SavedCase {
   note: string;
 }
 
+export interface MeasuredMonth {
+  year: number;
+  month: number;
+  volume: number;
+}
+
 export interface MeasuredKeyword {
   id: string;
   keyword: string;
+  /** 整段月均，通常约 12 个月。不是最近一个月，也不是近 3 个月均。 */
   monthlySearches: number | null;
+  /**
+   * Google Ads 按月搜索量，只含接口返回的月份。
+   * 旧记录没有这份数据时是未知，不是 0，也不会补出没返回的月份。
+   */
+  monthlySeries?: MeasuredMonth[] | null;
+  /** 最近一个有数字的月份。 */
+  latestMonth?: MeasuredMonth | null;
+  /** 以最近月份为终点、连续三个月都有数字时的算术平均，四舍五入到整数。缺月则为空。 */
+  recentAverage?: number | null;
+  /** 近三个月窗口里接口没有返回的月份。平均算得出来时为空。 */
+  recentMissingMonths?: Array<{ year: number; month: number }> | null;
   competition: string | null;
   bidLow: number | null;
   bidHigh: number | null;

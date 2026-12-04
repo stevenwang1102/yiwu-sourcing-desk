@@ -14,12 +14,19 @@ import {
   keywordStatus,
   originLabel,
 } from "@/lib/keyword-origin";
+import { missingMonthsCopy, monthStamp, seriesLine } from "@/lib/dfs/volume-window";
 import { matchProductId } from "@/lib/match-product";
 import { useStore } from "@/lib/storage";
 import type { KeywordOrigin, MeasuredKeyword } from "@/lib/types";
 import { cn } from "cn";
 import { useMemo, useState, type SelectHTMLAttributes } from "react";
 import { toast } from "sonner";
+
+function seriesText(row: MeasuredKeyword) {
+  const months = row.monthlySeries ?? [];
+  if (!months.length) return null;
+  return seriesLine(months, (volume) => formatMetric(volume));
+}
 
 function costLabel(row: MeasuredKeyword) {
   if (row.cpc != null) return `CPC $${formatMetric(row.cpc)}`;
@@ -251,14 +258,18 @@ export function KeywordLibrary() {
         </div>
       ) : null}
       <div className="mt-3 overflow-x-auto">
-        <table className="w-full min-w-[1080px] text-left text-sm" data-testid="keyword-table">
+        <table className="w-full min-w-[1240px] text-left text-sm" data-testid="keyword-table">
           <thead className="text-xs text-muted-foreground">
             <tr className="border-b">
               <th className="py-2 pr-3 font-medium">关键词</th>
               <th className="py-2 pr-3 font-medium">客户</th>
               <th className="py-2 pr-3 font-medium">来源</th>
               <th className="py-2 pr-3 font-medium">竞争度</th>
-              <th className="py-2 pr-3 font-medium">月搜索</th>
+              <th className="py-2 pr-3 font-medium">
+                月均
+                <span className="mt-0.5 block font-normal">整段平均</span>
+              </th>
+              <th className="py-2 pr-3 font-medium">近3月均</th>
               <th className="py-2 pr-3 font-medium">热度</th>
               <th className="py-2 pr-3 font-medium">CPC / 出价</th>
               <th className="py-2 pr-3 font-medium">状态</th>
@@ -271,6 +282,8 @@ export function KeywordLibrary() {
             {visible.length ? visible.map((row) => {
               const sourceDetail = row.source !== originLabel(row.origin) ? row.source : "";
               const product = row.productId ? PRODUCTS.find((item) => item.id === row.productId) : null;
+              const months = seriesText(row);
+              const missing = missingMonthsCopy(row.recentMissingMonths ?? []);
               return (
                 <tr key={row.id} className="border-b last:border-0">
                   <td className="max-w-[16rem] py-2 pr-3 align-middle font-medium">{row.keyword}</td>
@@ -299,7 +312,28 @@ export function KeywordLibrary() {
                     {sourceDetail ? <p className="mt-1 text-[11px] leading-4 text-muted-foreground">{sourceDetail}</p> : null}
                   </td>
                   <td className="py-2 pr-3 align-middle">{row.competition?.trim() ? row.competition : "未知"}</td>
-                  <td className="py-2 pr-3 align-middle">{formatMetric(row.monthlySearches)}</td>
+                  <td className="py-2 pr-3 align-middle">
+                    <span>{formatMetric(row.monthlySearches)}</span>
+                    <p className="mt-1 max-w-xs text-[11px] leading-4 text-muted-foreground">
+                      按月 {months ?? "未知"}
+                      {months ? <span className="ml-1"><ProvBadge kind="measured" /></span> : null}
+                    </p>
+                  </td>
+                  <td className="py-2 pr-3 align-middle">
+                    {row.recentAverage != null ? (
+                      <span>{formatMetric(row.recentAverage)} <ProvBadge kind="measured" /></span>
+                    ) : (
+                      <span>
+                        未知
+                        {missing ? (
+                          <span className="mt-1 block text-[11px] leading-4 text-muted-foreground">{missing}</span>
+                        ) : null}
+                      </span>
+                    )}
+                    {row.latestMonth ? (
+                      <span className="mt-1 block text-[11px] leading-4 text-muted-foreground">最近 {monthStamp(row.latestMonth)} {formatMetric(row.latestMonth.volume)}</span>
+                    ) : null}
+                  </td>
                   <td className="py-2 pr-3 align-middle">{formatMetric(row.trendIndex)}</td>
                   <td className="py-2 pr-3 align-middle whitespace-nowrap">{costLabel(row)}</td>
                   <td className="py-2 pr-3 align-middle"><ProvBadge kind={keywordStatus(row)} /></td>
@@ -310,7 +344,7 @@ export function KeywordLibrary() {
               );
             }) : (
               <tr>
-                <td colSpan={11} className="px-3 py-10 text-center">
+                <td colSpan={12} className="px-3 py-10 text-center">
                   <p className="font-medium">{state.measured.length ? "没有符合当前筛选的词" : "词库里还没有词"}</p>
                   <p className="mx-auto mt-1 max-w-xl text-sm leading-6 text-muted-foreground">
                     {state.measured.length

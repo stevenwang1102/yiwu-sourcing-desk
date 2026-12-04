@@ -1,8 +1,14 @@
 import type { DfsMode, SERP_DEPTH, SERP_DEVICE } from "./constants";
+import type { DfsVolumeWindow } from "./volume-window";
+
+export type { DfsMonthPoint, DfsVolumeWindow } from "./volume-window";
 
 export interface DfsKeywordRow {
   keyword: string;
+  /** Period average from Google Ads `search_volume`. Not the latest month and not the 3-month average. */
   monthlySearches: number | null;
+  /** Ads monthly history. Empty when this mode did not return `monthly_searches`. */
+  volumeWindow: DfsVolumeWindow;
   competition: "低" | "中" | "高" | null;
   competitionIndex: number | null;
   cpc: number | null;

@@ -6,10 +6,11 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { BROWSER_CACHE_TTL_MS, DFS_LANGUAGES, DFS_MARKETS, DFS_MODES, dfsMarketNotice, presetForDesk, type DfsMode } from "@/lib/dfs/constants";
-import { dfsMeasuredSource, measuredNote } from "@/lib/dfs/measured-save";
+import { dfsMeasuredSource, measuredNote, measuredVolumeHistory } from "@/lib/dfs/measured-save";
 import { getDfsSession, getServerDfsSession, sessionFromLookup, subscribeDfsSession, writeDfsSession } from "@/lib/dfs/session";
 import type { DfsAccountResponse, DfsKeywordRow, DfsLookupResponse, DfsPublicError } from "@/lib/dfs/types";
 import { parseLookupInput } from "@/lib/dfs/validate";
+import { missingMonthsCopy, monthStamp, volumeWindowOf } from "@/lib/dfs/volume-window";
 import { assignCustomerPhrase } from "@/lib/keyword-origin";
 import { matchProductId } from "@/lib/match-product";
 import { useStore } from "@/lib/storage";
@@ -153,6 +154,7 @@ export function DfsPanel({ initialKeyword, initialMarket }: { initialKeyword: st
     addMeasured(capped.map((row) => ({
       keyword: row.keyword,
       monthlySearches: row.monthlySearches,
+      ...measuredVolumeHistory(row.volumeWindow),
       competition: row.competition,
       bidLow: row.bidLow,
       bidHigh: row.bidHigh,
@@ -287,7 +289,11 @@ export function DfsPanel({ initialKeyword, initialMarket }: { initialKeyword: st
             {result.charged && result.cost != null ? ` 本次费用 ${formatUsd(result.cost)}。` : ""}
             {result.fetchedAt ? ` 结果时间 ${new Date(result.fetchedAt).toLocaleString("zh-CN", { hour12: false })}。` : ""}
           </p>
-          {result?.mode === "trends" ? <p className="text-xs leading-5 text-muted-foreground">趋势热度不是月搜索量。这一档没有查月搜索、CPC 和页首出价，那些格子是 —，不是 0，也不会拿热度去填。</p> : null}
+          {result?.mode === "trends" ? (
+            <p className="text-xs leading-5 text-muted-foreground">趋势热度不是月搜索量。这一档没有按月搜索量，所以不列最近月份、近 3 个月均和按月明细。月均搜索、CPC 和页首出价这些格子是 —，不是 0，也不会拿热度去填。</p>
+          ) : (
+            <p className="text-xs leading-5 text-muted-foreground">月均搜索是 Google Ads 给出的整段平均，通常大约 12 个月，不是最近一个月，也不是近 3 个月均。近 3 个月均只在最近一个有数据的月份和它前面连续两个月都有数字时才计算。缺了的月份标为未知，不会补 0，也不会拿不相邻的三个月来平均。</p>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <Input className="max-w-xs" value={filter} placeholder="在当前结果里筛词" onChange={(event) => setFilter(event.target.value)} />
             <Button size="sm" onClick={saveRows}>写入当前列表到实测词表</Button>
@@ -295,12 +301,22 @@ export function DfsPanel({ initialKeyword, initialMarket }: { initialKeyword: st
           <p className="text-xs text-muted-foreground">写入关键词库后，单品页能对上的词会用实测盖住示例。来源写成 DataForSEO，客户归到 {assignCustomerPhrase(state.customers, state.assignCustomerId)}。</p>
           {visibleRows.length ? (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[860px] text-left text-sm">
+              <table className={`w-full text-left text-sm ${asksVolume ? "min-w-[1180px]" : "min-w-[860px]"}`}>
                 <thead className="text-xs text-muted-foreground">
                   <tr className="border-b">
                     <th className="py-2 pr-2">词</th>
                     {asksTrend ? <th className="py-2 pr-2">类型</th> : null}
-                    <th className="py-2 pr-2">月搜索</th>
+                    <th className="py-2 pr-2">
+                      月均搜索
+                      <span className="mt-0.5 block font-normal">整段平均，不是最近一个月</span>
+                    </th>
+                    {asksVolume ? (
+                      <>
+                        <th className="py-2 pr-2">最近月份</th>
+                        <th className="py-2 pr-2">近3个月均</th>
+                        <th className="py-2 pr-2">按月明细</th>
+                      </>
+                    ) : null}
                     <th className="py-2 pr-2">热度</th>
                     <th className="py-2 pr-2">CPC</th>
                     <th className="py-2 pr-2">竞争</th>
@@ -325,6 +341,7 @@ export function DfsPanel({ initialKeyword, initialMarket }: { initialKeyword: st
 
 function ResultRow({ row, asksVolume, asksTrend }: { row: DfsKeywordRow; asksVolume: boolean; asksTrend: boolean }) {
   const volume = metricText(row.monthlySearches, asksVolume, (value) => value.toLocaleString("zh-CN"));
+  const history = volumeWindowOf(row.volumeWindow);
   const trend = metricText(row.trendIndex, asksTrend, (value) => String(value));
   const cpc = metricText(row.cpc, asksVolume, formatUsd);
   const competitionAsked = asksVolume;
@@ -350,6 +367,7 @@ function ResultRow({ row, asksVolume, asksTrend }: { row: DfsKeywordRow; asksVol
       </td>
       {asksTrend ? <td className="py-2 pr-2">{row.roleLabel ?? "—"}</td> : null}
       <MetricCell text={volume.text} known={volume.known} asked={volume.asked} />
+      {asksVolume ? <HistoryCells history={history} /> : null}
       <MetricCell text={trend.text} known={trend.known} asked={trend.asked} />
       <MetricCell text={cpc.text} known={cpc.known} asked={cpc.asked} />
       <td className="py-2 pr-2">
@@ -361,6 +379,60 @@ function ResultRow({ row, asksVolume, asksTrend }: { row: DfsKeywordRow; asksVol
         {bidsAsked ? <span className="ml-1"><ProvBadge kind={bidsKnown ? "measured" : "unknown"} /></span> : null}
       </td>
     </tr>
+  );
+}
+
+function HistoryCells({ history }: { history: ReturnType<typeof volumeWindowOf> }) {
+  const count = (value: number) => value.toLocaleString("zh-CN");
+  const missing = missingMonthsCopy(history.missingMonths);
+  return (
+    <>
+      <td className="py-2 pr-2">
+        {history.latest ? (
+          <>
+            <span className="block">{monthStamp(history.latest)}</span>
+            <span>{count(history.latest.volume)}</span>
+            <span className="ml-1"><ProvBadge kind="measured" /></span>
+          </>
+        ) : (
+          <>
+            未知
+            <span className="ml-1"><ProvBadge kind="unknown" /></span>
+          </>
+        )}
+      </td>
+      <td className="py-2 pr-2">
+        {history.recentAverage != null ? (
+          <>
+            {count(history.recentAverage)}
+            <span className="ml-1"><ProvBadge kind="measured" /></span>
+          </>
+        ) : (
+          <>
+            未知
+            {missing ? <span className="mt-1 block text-xs leading-5 text-muted-foreground">{missing}</span> : null}
+            <span className="ml-1"><ProvBadge kind="unknown" /></span>
+          </>
+        )}
+      </td>
+      <td className="py-2 pr-2">
+        {history.months.length ? (
+          <>
+            <ul className="space-y-0.5 text-xs leading-5">
+              {history.months.map((point) => (
+                <li key={monthStamp(point)}>{monthStamp(point)} {count(point.volume)}</li>
+              ))}
+            </ul>
+            <span className="mt-1 inline-block"><ProvBadge kind="measured" /></span>
+          </>
+        ) : (
+          <>
+            未知
+            <span className="ml-1"><ProvBadge kind="unknown" /></span>
+          </>
+        )}
+      </td>
+    </>
   );
 }
 

@@ -1,5 +1,6 @@
 import { DFS_MODES, IDEAS_ROW_CAP, RELATED_LIMIT, SERP_EXTRA_CAP, SERP_FEATURED_CAP, SERP_ORGANIC_CAP, SERP_PAID_CAP, TRENDS_RISING_CAP, TRENDS_TOP_CAP, pricePath, type DfsMode } from "./constants";
 import type { DfsKeywordRow, DfsPriceQuote, DfsSerpItem } from "./types";
+import { emptyVolumeWindow, monthStamp, readMonthlySearches, type DfsVolumeWindow } from "./volume-window";
 
 export interface Envelope {
   topCode: number | null;
@@ -41,27 +42,16 @@ function joinNotes(parts: Array<string | null | undefined>) {
   return text || null;
 }
 
-function latestMonthNote(monthly: unknown) {
-  if (!Array.isArray(monthly)) return null;
-  let best: { year: number; month: number; volume: number } | null = null;
-  for (const item of monthly) {
-    const record = asRecord(item);
-    if (!record) continue;
-    const year = record.year;
-    const month = record.month;
-    const volume = metricOrNull(record.search_volume);
-    if (typeof year !== "number" || typeof month !== "number" || volume == null) continue;
-    if (!best || year > best.year || (year === best.year && month > best.month)) best = { year, month, volume };
-  }
-  if (!best) return null;
-  const month = String(best.month).padStart(2, "0");
-  return `最近有数据的月份 ${best.year}-${month} 搜索量 ${best.volume}`;
+function latestMonthNote(window: DfsVolumeWindow) {
+  if (!window.latest) return null;
+  return `最近有数据的月份 ${monthStamp(window.latest)} 搜索量 ${window.latest.volume}`;
 }
 
 function emptyMetrics(keyword: string, roleLabel: string | null, note: string | null): DfsKeywordRow {
   return {
     keyword,
     monthlySearches: null,
+    volumeWindow: emptyVolumeWindow(),
     competition: null,
     competitionIndex: null,
     cpc: null,
@@ -87,9 +77,11 @@ function rowFromMetrics(keyword: string, source: Record<string, unknown> | null,
     ? `接口给出的拼写是「${info.spell.trim()}」`
     : null;
   const indexNote = index == null ? null : `竞争指数 ${index}`;
+  const volumeWindow = readMonthlySearches(info.monthly_searches);
   return withBids({
-    ...emptyMetrics(keyword, roleLabel, joinNotes([spell, indexNote, latestMonthNote(info.monthly_searches), extraNote])),
+    ...emptyMetrics(keyword, roleLabel, joinNotes([spell, indexNote, latestMonthNote(volumeWindow), extraNote])),
     monthlySearches: metricOrNull(info.search_volume),
+    volumeWindow,
     competition,
     competitionIndex: index,
     cpc: metricOrNull(info.cpc),
@@ -114,7 +106,8 @@ function labsRow(item: unknown): DfsKeywordRow | null {
 }
 
 function richness(row: DfsKeywordRow) {
-  return (row.monthlySearches != null ? 4 : 0) + (row.cpc != null ? 2 : 0) + (row.bidLow != null || row.bidHigh != null ? 1 : 0) + (row.trendIndex != null ? 1 : 0);
+  const months = row.volumeWindow?.months.length ?? 0;
+  return (row.monthlySearches != null ? 4 : 0) + (row.cpc != null ? 2 : 0) + (row.bidLow != null || row.bidHigh != null ? 1 : 0) + (row.trendIndex != null ? 1 : 0) + (months ? 1 : 0);
 }
 
 function dedupe(rows: DfsKeywordRow[]) {

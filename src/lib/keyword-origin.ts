@@ -1,3 +1,4 @@
+import { readStoredMonths } from "./dfs/volume-window";
 import type { Customer, KeywordOrigin, MeasuredKeyword } from "./types";
 
 export const KEYWORD_ORIGINS: { id: KeywordOrigin; label: string; hint: string }[] = [
@@ -100,10 +101,15 @@ export function normalizeMeasured(raw: unknown, customerIds: Set<string>): Measu
     const source = asText(row.source).trim() || "自定义";
     const origin = isKeywordOrigin(row.origin) ? row.origin : inferOrigin(source);
     const customerId = typeof row.customerId === "string" && customerIds.has(row.customerId) ? row.customerId : null;
+    const history = readStoredMonths(row.monthlySeries);
     rows.push({
       id: asText(row.id).trim() || `kw-legacy-${index}`,
       keyword,
       monthlySearches: asNumber(row.monthlySearches),
+      monthlySeries: history.months.length ? history.months : null,
+      latestMonth: history.latest,
+      recentAverage: history.recentAverage,
+      recentMissingMonths: history.missingMonths.length ? history.missingMonths : null,
       competition: asText(row.competition).trim() || null,
       bidLow: asNumber(row.bidLow),
       bidHigh: asNumber(row.bidHigh),

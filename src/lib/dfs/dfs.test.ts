@@ -92,6 +92,15 @@ test("measured numbers stay as returned, blanks stay null, and a later month is 
   ], ["silicone utensil", "empty metric", "zero metric", "negative", "not returned"]);
   const byKeyword = Object.fromEntries(normalized.rows.map((row) => [row.keyword, row]));
   assert.equal(byKeyword["silicone utensil"].monthlySearches, 100);
+  assert.equal(byKeyword["silicone utensil"].volumeWindow.latest?.year, 2026);
+  assert.equal(byKeyword["silicone utensil"].volumeWindow.latest?.month, 10);
+  assert.equal(byKeyword["silicone utensil"].volumeWindow.latest?.volume, 50);
+  assert.equal(byKeyword["silicone utensil"].volumeWindow.recentAverage, null);
+  assert.deepEqual(byKeyword["silicone utensil"].volumeWindow.months.map((point) => [point.year, point.month, point.volume]), [[2025, 1, 80], [2026, 10, 50]]);
+  assert.deepEqual(byKeyword["silicone utensil"].volumeWindow.missingMonths, [
+    { year: 2026, month: 8 },
+    { year: 2026, month: 9 },
+  ]);
   assert.equal(byKeyword["silicone utensil"].cpc, 1.2);
   assert.equal(byKeyword["silicone utensil"].competition, "低");
   assert.equal(byKeyword["silicone utensil"].bidLow, 0.4);
@@ -99,15 +108,191 @@ test("measured numbers stay as returned, blanks stay null, and a later month is 
   assert.match(byKeyword["silicone utensil"].note ?? "", /2026-10/);
   assert.match(byKeyword["silicone utensil"].note ?? "", /50/);
   assert.equal(byKeyword["empty metric"].monthlySearches, null);
+  assert.equal(byKeyword["empty metric"].volumeWindow.latest, null);
+  assert.equal(byKeyword["empty metric"].volumeWindow.recentAverage, null);
+  assert.deepEqual(byKeyword["empty metric"].volumeWindow.months, []);
   assert.equal(byKeyword["empty metric"].cpc, null);
   assert.equal(byKeyword["empty metric"].bidCurrency, null);
   assert.equal(byKeyword["zero metric"].monthlySearches, 0);
+  assert.equal(byKeyword["zero metric"].volumeWindow.months.length, 0);
+  assert.equal(byKeyword["zero metric"].volumeWindow.recentAverage, null);
   assert.equal(byKeyword["zero metric"].cpc, 0);
   assert.equal(byKeyword["zero metric"].competition, "高");
   assert.equal(byKeyword.negative.monthlySearches, null);
   assert.equal(byKeyword.negative.cpc, null);
   assert.deepEqual(normalized.missing, ["not returned"]);
   assert.equal("not returned" in byKeyword, false);
+});
+
+test("monthly history keeps the period average and only averages three consecutive months", () => {
+  const normalized = normalizeByMode("volume", [
+    {
+      keyword: "round up",
+      search_volume: 40,
+      monthly_searches: [
+        { year: 2026, month: 3, search_volume: 12 },
+        { year: 2026, month: 2, search_volume: 10 },
+        { year: 2026, month: 1, search_volume: 10 },
+      ],
+    },
+    {
+      keyword: "round down",
+      search_volume: 40,
+      monthly_searches: [
+        { year: 2026, month: 1, search_volume: 10 },
+        { year: 2026, month: 2, search_volume: 10 },
+        { year: 2026, month: 3, search_volume: 11 },
+      ],
+    },
+    {
+      keyword: "half",
+      search_volume: 1,
+      monthly_searches: [
+        { year: 2026, month: 1, search_volume: 1.5 },
+        { year: 2026, month: 2, search_volume: 1.5 },
+        { year: 2026, month: 3, search_volume: 1.5 },
+      ],
+    },
+    {
+      keyword: "gap",
+      search_volume: 80,
+      monthly_searches: [
+        { year: 2026, month: 3, search_volume: 100 },
+        { year: 2026, month: 1, search_volume: 100 },
+        { year: 2025, month: 12, search_volume: 100 },
+      ],
+    },
+    {
+      keyword: "only latest",
+      search_volume: 8,
+      monthly_searches: [{ year: 2026, month: 3, search_volume: 8 }],
+    },
+    {
+      keyword: "zero counts",
+      search_volume: 5,
+      monthly_searches: [
+        { year: 2026, month: 1, search_volume: 0 },
+        { year: 2026, month: 2, search_volume: 0 },
+        { year: 2026, month: 3, search_volume: 3 },
+      ],
+    },
+    {
+      keyword: "blank",
+      search_volume: null,
+      monthly_searches: [],
+    },
+    {
+      keyword: "average only",
+      search_volume: 80,
+    },
+    {
+      keyword: "junk",
+      search_volume: 7,
+      monthly_searches: [
+        { year: 2026, month: 1, search_volume: 4 },
+        { year: 2026, month: 2, search_volume: -1 },
+        { year: 2026, month: 2, search_volume: 8 },
+        { year: 2026, month: 3, search_volume: "6" },
+        { year: 2026, month: 13, search_volume: 9 },
+        { year: 2026, month: 3, search_volume: 6 },
+        null,
+      ],
+    },
+    {
+      keyword: "year turn",
+      search_volume: 99,
+      monthly_searches: [
+        { year: 2026, month: 1, search_volume: 30 },
+        { year: 2025, month: 12, search_volume: 30 },
+        { year: 2025, month: 11, search_volume: 31 },
+      ],
+    },
+    {
+      keyword: "duplicate",
+      search_volume: 4,
+      monthly_searches: [
+        { year: 2026, month: 1, search_volume: 1 },
+        { year: 2026, month: 1, search_volume: 99 },
+        { year: 2026, month: 2, search_volume: 1 },
+        { year: 2026, month: 3, search_volume: 1 },
+      ],
+    },
+  ], ["round up", "missing keyword"]);
+  const byKeyword = Object.fromEntries(normalized.rows.map((row) => [row.keyword, row]));
+
+  assert.equal(byKeyword["round up"].monthlySearches, 40);
+  assert.equal(byKeyword["round up"].volumeWindow.latest?.volume, 12);
+  assert.equal(byKeyword["round up"].volumeWindow.recentAverage, 11);
+  assert.deepEqual(byKeyword["round up"].volumeWindow.missingMonths, []);
+  assert.deepEqual(byKeyword["round up"].volumeWindow.months.map((point) => point.month), [1, 2, 3]);
+  assert.match(byKeyword["round up"].note ?? "", /2026-03/);
+  assert.match(byKeyword["round up"].note ?? "", /搜索量 12/);
+
+  assert.equal(byKeyword["round down"].monthlySearches, 40);
+  assert.equal(byKeyword["round down"].volumeWindow.recentAverage, 10);
+  assert.equal(byKeyword.half.volumeWindow.recentAverage, 2);
+  assert.equal(byKeyword.half.monthlySearches, 1);
+
+  assert.equal(byKeyword.gap.monthlySearches, 80);
+  assert.equal(byKeyword.gap.volumeWindow.latest?.volume, 100);
+  assert.equal(byKeyword.gap.volumeWindow.recentAverage, null);
+  assert.deepEqual(byKeyword.gap.volumeWindow.missingMonths, [{ year: 2026, month: 2 }]);
+  assert.equal(byKeyword.gap.volumeWindow.months.some((point) => point.month === 2), false);
+
+  assert.equal(byKeyword["only latest"].volumeWindow.recentAverage, null);
+  assert.deepEqual(byKeyword["only latest"].volumeWindow.missingMonths, [
+    { year: 2026, month: 1 },
+    { year: 2026, month: 2 },
+  ]);
+
+  assert.equal(byKeyword["zero counts"].monthlySearches, 5);
+  assert.equal(byKeyword["zero counts"].volumeWindow.months[0]?.volume, 0);
+  assert.equal(byKeyword["zero counts"].volumeWindow.recentAverage, 1);
+  assert.equal(byKeyword["zero counts"].volumeWindow.latest?.volume, 3);
+
+  assert.equal(byKeyword.blank.monthlySearches, null);
+  assert.equal(byKeyword.blank.volumeWindow.latest, null);
+  assert.equal(byKeyword.blank.volumeWindow.recentAverage, null);
+  assert.deepEqual(byKeyword.blank.volumeWindow.months, []);
+  assert.deepEqual(byKeyword.blank.volumeWindow.missingMonths, []);
+
+  assert.equal(byKeyword["average only"].monthlySearches, 80);
+  assert.equal(byKeyword["average only"].volumeWindow.latest, null);
+  assert.equal(byKeyword["average only"].volumeWindow.recentAverage, null);
+
+  assert.equal(byKeyword.junk.monthlySearches, 7);
+  assert.deepEqual(byKeyword.junk.volumeWindow.months.map((point) => point.volume), [4, 8, 6]);
+  assert.equal(byKeyword.junk.volumeWindow.recentAverage, 6);
+
+  assert.equal(byKeyword["year turn"].monthlySearches, 99);
+  assert.equal(byKeyword["year turn"].volumeWindow.latest?.month, 1);
+  assert.equal(byKeyword["year turn"].volumeWindow.recentAverage, 30);
+  assert.deepEqual(byKeyword["year turn"].volumeWindow.months.map((point) => [point.year, point.month]), [[2025, 11], [2025, 12], [2026, 1]]);
+
+  assert.equal(byKeyword.duplicate.volumeWindow.months[0]?.volume, 1);
+  assert.equal(byKeyword.duplicate.volumeWindow.recentAverage, 1);
+  assert.deepEqual(normalized.missing, ["missing keyword"]);
+});
+
+test("ideas keep a suggestion's monthly history and still sort by the period average", () => {
+  const normalized = normalizeByMode("ideas", [
+    {
+      keyword: "low average",
+      search_volume: 3,
+      monthly_searches: [
+        { year: 2026, month: 8, search_volume: 10 },
+        { year: 2026, month: 9, search_volume: 10 },
+        { year: 2026, month: 10, search_volume: 13 },
+      ],
+    },
+    { keyword: "high average", search_volume: 50 },
+  ], ["phone"]);
+  assert.equal(normalized.rows[0]?.keyword, "high average");
+  assert.equal(normalized.rows[0]?.volumeWindow.months.length, 0);
+  assert.equal(normalized.rows[1]?.keyword, "low average");
+  assert.equal(normalized.rows[1]?.monthlySearches, 3);
+  assert.equal(normalized.rows[1]?.volumeWindow.latest?.volume, 13);
+  assert.equal(normalized.rows[1]?.volumeWindow.recentAverage, 11);
 });
 
 test("ideas keep the highest volumes and do not turn null into zero", () => {
@@ -123,20 +308,39 @@ test("ideas keep the highest volumes and do not turn null into zero", () => {
 
 test("related keywords read keyword info and ignore clickstream fill-ins", () => {
   const normalized = normalizeByMode("related", [{
-    seed_keyword_data: { keyword: "phone", keyword_info: { search_volume: 10, cpc: null, competition_level: "MEDIUM" } },
+    seed_keyword_data: {
+      keyword: "phone",
+      keyword_info: {
+        search_volume: 10,
+        cpc: null,
+        competition_level: "MEDIUM",
+        monthly_searches: [
+          { year: 2026, month: 1, search_volume: 4 },
+          { year: 2026, month: 2, search_volume: 5 },
+          { year: 2026, month: 3, search_volume: 6 },
+        ],
+      },
+    },
     items: [{
       keyword_data: {
         keyword: "phone case",
         keyword_info: { search_volume: null, cpc: 0.5 },
-        clickstream_keyword_info: { search_volume: 999 },
+        clickstream_keyword_info: {
+          search_volume: 999,
+          monthly_searches: [{ year: 2026, month: 3, search_volume: 99999 }],
+        },
       },
     }],
   }], ["phone"]);
   const byKeyword = Object.fromEntries(normalized.rows.map((row) => [row.keyword, row]));
   assert.equal(byKeyword.phone.monthlySearches, 10);
+  assert.equal(byKeyword.phone.volumeWindow.recentAverage, 5);
+  assert.equal(byKeyword.phone.volumeWindow.latest?.volume, 6);
   assert.equal(byKeyword.phone.cpc, null);
   assert.equal(byKeyword.phone.competition, "中");
   assert.equal(byKeyword["phone case"].monthlySearches, null);
+  assert.equal(byKeyword["phone case"].volumeWindow.months.length, 0);
+  assert.equal(byKeyword["phone case"].volumeWindow.recentAverage, null);
   assert.equal(byKeyword["phone case"].cpc, 0.5);
   assert.equal(JSON.stringify(normalized).includes("999"), false);
 });
@@ -144,7 +348,7 @@ test("related keywords read keyword info and ignore clickstream fill-ins", () =>
 test("trends keep relative interest out of monthly searches", () => {
   const normalized = normalizeTrends([{
     items: [
-      { type: "google_trends_graph", keywords: ["silicone utensil"], averages: [40], data: [{ values: [80] }] },
+      { type: "google_trends_graph", keywords: ["silicone utensil"], averages: [40], data: [{ values: [80] }], monthly_searches: [{ year: 2026, month: 1, search_volume: 500 }] },
       {
         type: "google_trends_queries_list",
         data: {
@@ -157,6 +361,10 @@ test("trends keep relative interest out of monthly searches", () => {
   const byKeyword = Object.fromEntries(normalized.rows.map((row) => [row.keyword, row]));
   assert.equal(byKeyword["silicone utensil"].trendIndex, 40);
   assert.equal(byKeyword["silicone utensil"].monthlySearches, null);
+  assert.equal(byKeyword["silicone utensil"].volumeWindow.months.length, 0);
+  assert.equal(byKeyword["silicone utensil"].volumeWindow.latest, null);
+  assert.equal(byKeyword["silicone utensil"].volumeWindow.recentAverage, null);
+  assert.equal(JSON.stringify(byKeyword["silicone utensil"]).includes("500"), false);
   assert.equal(byKeyword["silicone spoon"].trendIndex, 15);
   assert.equal(byKeyword["silicone spoon"].monthlySearches, null);
   assert.equal(byKeyword.weird.trendIndex, null);

@@ -107,6 +107,10 @@ test("the volume seed maps like a data-desk save and leaves unknown metrics unkn
     assert.equal(row.bidHigh, high);
     assert.equal(row.bidCurrency, "USD");
     assert.equal(row.trendIndex, null);
+    assert.equal(row.monthlySeries, null);
+    assert.equal(row.latestMonth, null);
+    assert.equal(row.recentAverage, null);
+    assert.equal(row.recentMissingMonths, null);
     assert.equal(row.origin, "dataforseo");
     assert.equal(row.source, "DataForSEO · 搜索量");
     assert.equal(row.marketId, "US");
@@ -130,6 +134,116 @@ test("the volume seed maps like a data-desk save and leaves unknown metrics unkn
   const bank = rows.find((row) => row.keyword === "magnetic power bank");
   assert.equal(bank?.monthlySearches, 4400);
   assert.match(bank?.note ?? "", /6600/);
+});
+
+test("monthly history is kept on merge, and an older payload does not wipe a newer local series", () => {
+  const months = [
+    { year: 2026, month: 8, volume: 100 },
+    { year: 2026, month: 9, volume: 0 },
+    { year: 2026, month: 10, volume: 50 },
+  ];
+  const withHistory = {
+    ...volume,
+    rows: [{
+      ...volume.rows[0],
+      volumeWindow: {
+        months,
+        latest: months[2],
+        recentAverage: 999,
+        missingMonths: [{ year: 2026, month: 1 }],
+      },
+    }],
+  } satisfies DfsLookupResponse;
+  const mapped = measuredFromVolume(withHistory);
+  assert.equal(mapped[0]?.monthlySearches, 165000);
+  assert.equal(mapped[0]?.recentAverage, 50);
+  assert.equal(mapped[0]?.latestMonth?.volume, 50);
+  assert.equal(mapped[0]?.monthlySeries?.[1]?.volume, 0);
+  assert.equal(mapped[0]?.recentMissingMonths, null);
+  assert.equal(JSON.stringify(mapped).includes("999"), false);
+
+  const payload = buildSharedDesk(withHistory, serp);
+  const older = localVolume({ monthlySearches: 1 });
+  const updated = mergeSharedDesk(deskState([older]), payload);
+  const updatedRow = updated.state.measured.find((item) => item.id === "kw-local");
+  assert.equal(updated.counts.measuredUpdated, 1);
+  assert.equal(updatedRow?.monthlySearches, 165000);
+  assert.equal(updatedRow?.recentAverage, 50);
+  assert.equal(updatedRow?.monthlySeries?.[1]?.volume, 0);
+  assert.equal(updatedRow?.customerId, "buyer-1");
+  const again = mergeSharedDesk(updated.state, payload);
+  assert.equal(again.changed, false);
+  assert.equal(again.state.measured.find((item) => item.id === "kw-local")?.recentAverage, 50);
+
+  const localSeries = [
+    { year: 2026, month: 1, volume: 3 },
+    { year: 2026, month: 2, volume: 3 },
+    { year: 2026, month: 3, volume: 3 },
+  ];
+  const newer = localVolume({
+    pastedAt: "2026-12-03T00:00:00.000Z",
+    monthlySearches: 10,
+    monthlySeries: localSeries,
+    latestMonth: localSeries[2],
+    recentAverage: 3,
+    recentMissingMonths: null,
+  });
+  const kept = mergeSharedDesk(deskState([newer]), payload);
+  const keptRow = kept.state.measured.find((item) => item.id === "kw-local");
+  assert.equal(kept.counts.measuredKeptLocal, 1);
+  assert.equal(keptRow?.monthlySearches, 10);
+  assert.equal(keptRow?.recentAverage, 3);
+  assert.deepEqual(keptRow?.monthlySeries, localSeries);
+
+  const olderWithSeries = localVolume({
+    monthlySeries: localSeries,
+    latestMonth: localSeries[2],
+    recentAverage: 3,
+    recentMissingMonths: null,
+  });
+  const omitted = parseSharedDesk(JSON.parse(JSON.stringify({
+    ok: true,
+    measured: [{ ...payload.measured[0], monthlySeries: undefined, recentAverage: 999 }],
+    serp: [],
+  })));
+  assert.ok(omitted);
+  assert.equal(omitted.measured[0]?.monthlySeries, undefined);
+  const preserved = mergeSharedDesk(deskState([olderWithSeries]), omitted);
+  const preservedRow = preserved.state.measured.find((item) => item.id === "kw-local");
+  assert.equal(preservedRow?.monthlySearches, 165000);
+  assert.deepEqual(preservedRow?.monthlySeries, localSeries);
+  assert.equal(preservedRow?.recentAverage, 3);
+
+  const explicit = parseSharedDesk({
+    ok: true,
+    measured: [{ ...payload.measured[0], monthlySeries: null, recentAverage: 999 }],
+    serp: [],
+  });
+  assert.equal(explicit?.measured[0]?.monthlySeries, null);
+  assert.equal(explicit?.measured[0]?.recentAverage, null);
+  const cleared = mergeSharedDesk(deskState([olderWithSeries]), explicit!);
+  assert.equal(cleared.state.measured.find((item) => item.id === "kw-local")?.monthlySeries, null);
+  assert.equal(cleared.state.measured.find((item) => item.id === "kw-local")?.recentAverage, null);
+
+  const gapped = parseSharedDesk({
+    ok: true,
+    measured: [{
+      ...payload.measured[0],
+      monthlySeries: [
+        { year: 2026, month: 1, volume: 0 },
+        { year: 2026, month: 3, volume: 9 },
+        { year: 2026, month: 2, volume: -1 },
+      ],
+      recentAverage: 3,
+    }],
+    serp: [],
+  });
+  assert.equal(gapped?.measured.length, 1);
+  assert.equal(gapped?.measured[0]?.monthlySearches, 165000);
+  assert.equal(gapped?.measured[0]?.recentAverage, null);
+  assert.equal(gapped?.measured[0]?.monthlySeries?.[0]?.volume, 0);
+  assert.deepEqual(gapped?.measured[0]?.recentMissingMonths, [{ year: 2026, month: 2 }]);
+  assert.equal(gapped?.measured[0]?.monthlySeries?.some((point) => point.month === 2), false);
 });
 
 test("serp seed keeps the eight organic goto urls and does not invent empty slots or ads", () => {
