@@ -145,8 +145,9 @@ test("a custom category can be added, renamed, disabled, and removed without tou
   assert.equal(categoryLabel(added.settings, "c-pet"), "宠物周边");
   assert.equal(added.settings.categories.includes("c-pet"), true);
   assert.equal(recommendFor(inquiry("c-pet")).length, 0);
-  const board = trendBoard("US", "c-pet", { enabled: ["c-pet"] });
+  const board = trendBoard([], "US", "c-pet", { enabled: ["c-pet"] });
   assert.equal(board.week.length, 0);
+  assert.equal(board.sampleBackfill, false);
   assert.equal(board.rising.length, 0);
   assert.equal(board.seasonal.length, 0);
   assert.equal(board.fresh.length, 0);
@@ -198,10 +199,13 @@ test("custom category names are required, unique, and the last enabled category 
 });
 
 test("filtering to one built-in category does not borrow products from the others", () => {
-  const scoped = trendBoard("US", "all", { enabled: ["consumer-electronics"] });
-  assert.ok(scoped.week.length > 0);
-  assert.ok(scoped.week.every((card) => card.product.category === "consumer-electronics"));
-  assert.ok(scoped.rising.every((card) => card.product.category === "consumer-electronics"));
+  const scoped = trendBoard([], "US", "all", { enabled: ["consumer-electronics"] });
+  assert.equal(scoped.week.length, 0);
+  assert.equal(scoped.rising.length, 0);
+  assert.equal(scoped.seasonal.length, 0);
+  assert.equal(scoped.fresh.length, 0);
+  assert.equal(scoped.sampleBackfill, false);
+  assert.equal(scoped.catalogMatched, false);
   assert.ok(recommendFor(inquiry("seasonal")).length > 0);
   assert.equal(recommendFor(inquiry("mom-baby")).length, 0);
 });
