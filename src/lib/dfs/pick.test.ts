@@ -7,13 +7,14 @@ import { PRODUCTS } from "../catalog";
 import { mergeMeasuredKeywords } from "../desk/shared-merge";
 import { PICK_SERP_CAP, VOLUME_KEYWORD_CAP } from "./constants";
 import { clearLookupCache } from "./cache";
-import { displayableImageUrl, normalizeSerp, readItemImageUrl } from "./normalize";
+import { displayableImageUrl, normalizeSerp, readItemImageUrl, readListedPrice } from "./normalize";
 import {
   PICK_BROWSE_REJECTION,
   buildRecommendations,
   canReusePickBrowser,
   countHotKeywords,
   knownOrUnknown,
+  listedPriceText,
   listingsForSerp,
   measuredHeat,
   parsePickRequest,
@@ -234,7 +235,10 @@ test("shopping titles win, goto links stay, sales stay unknown, and the sample c
   assert.equal(normalized.products[0]?.domain, "www.google.com");
   assert.equal(normalized.products[0]?.imageUrl, "https://encrypted-tbn0.gstatic.com/shopping?q=tbn:acme");
   assert.equal(normalized.products[1]?.imageUrl, null);
-  assert.equal(JSON.stringify(normalized.products).includes("19.99"), false);
+  assert.equal(normalized.products[0]?.listedPrice?.amount, 19.99);
+  assert.equal(normalized.products[0]?.listedPrice?.currency, "USD");
+  assert.equal(normalized.products[0]?.listedPrice?.displayed, null);
+  assert.equal(normalized.products[1]?.listedPrice, null);
   assert.equal(JSON.stringify(normalized.products).includes(MARKETPLACE), false);
   assert.equal(normalized.organicSlots[0]?.title, PRODUCTS[0]?.nameZh);
   assert.equal(normalized.ignoredTypes.includes("shopping"), true);
@@ -283,16 +287,18 @@ test("shopping titles win, goto links stay, sales stay unknown, and the sample c
     "DataForSEO SERP / Shopping 需核实",
   ]);
   assert.equal(built.recommendations.some((item) => item.title === PRODUCTS[0]?.nameZh), false);
-  assert.equal(JSON.stringify(built.recommendations).includes("19.99"), false);
+  assert.equal(built.recommendations[0]?.listedPrice?.amount, 19.99);
+  assert.equal(listedPriceText(built.recommendations[0]?.listedPrice), "19.99 USD");
+  assert.equal(built.recommendations[0]?.sales, null);
   assert.equal(JSON.stringify(built.recommendations).includes("999"), false);
   assert.equal("productId" in (built.recommendations[0] as PickRecommendation), false);
 
   const organicOnly = listingsForSerp(serp({
     organicSlots: [
-      { kind: "organic", position: 1, rankAbsolute: 1, title: "Listing One", url: GOTO, domain: "www.google.com", description: null, imageUrl: null },
+      { kind: "organic", position: 1, rankAbsolute: 1, title: "Listing One", url: GOTO, domain: "www.google.com", description: null, imageUrl: null, listedPrice: null },
       ...Array.from({ length: 9 }, () => null),
     ],
-    paid: [{ kind: "paid", position: 1, rankAbsolute: 1, title: "Ad Not A Product", url: "https://ads.example/", domain: null, description: null, imageUrl: null }],
+    paid: [{ kind: "paid", position: 1, rankAbsolute: 1, title: "Ad Not A Product", url: "https://ads.example/", domain: null, description: null, imageUrl: null, listedPrice: null }],
   }));
   assert.equal(organicOnly.fromProducts, false);
   assert.equal(organicOnly.listings[0]?.kind, "organic");
@@ -301,7 +307,7 @@ test("shopping titles win, goto links stay, sales stay unknown, and the sample c
   const organicRecs = buildRecommendations(volume, [serp({
     organicSlots: organicOnly.listings.length
       ? [
-        { kind: "organic", position: 1, rankAbsolute: 1, title: organicOnly.listings[0]!.title, url: GOTO, domain: "www.google.com", description: null, imageUrl: "https://cdn.example/listing.jpg" },
+        { kind: "organic", position: 1, rankAbsolute: 1, title: organicOnly.listings[0]!.title, url: GOTO, domain: "www.google.com", description: null, imageUrl: "https://cdn.example/listing.jpg", listedPrice: null },
         ...Array.from({ length: 9 }, () => null),
       ]
       : [],
@@ -392,6 +398,35 @@ test("a recommendation image comes only from a displayable image field", () => {
   assert.equal(built.recommendations[0]?.sources[1], "DataForSEO SERP / Shopping 需核实");
   assert.equal(built.recommendations.some((item) => item.imageUrl === "https://cdn.example/product.jpg"), false);
   assert.equal(JSON.stringify(built.recommendations).includes(PRODUCTS[0]?.nameZh ?? "磁吸"), false);
+});
+
+test("a listed price is the search result's own price string, and a missing price stays unknown", () => {
+  assert.equal(readListedPrice({ price: { current: 0, currency: "USD" } }), null);
+  assert.equal(readListedPrice({ price: { regular: 40, currency: "USD" } }), null);
+  assert.equal(listedPriceText(null), "未知");
+  const european = readListedPrice({ price: { current: 12.5, currency: "EUR", displayed_price: "€12,50" } });
+  assert.equal(european?.amount, 12.5);
+  assert.equal(european?.currency, "EUR");
+  assert.equal(listedPriceText(european), "€12,50");
+  const organic = normalizeSerp([{
+    items: [{
+      type: "organic",
+      rank_group: 1,
+      title: PRODUCTS[0]?.nameZh,
+      url: GOTO,
+      domain: "www.google.com",
+      price: { current: 88, currency: "JPY", displayed_price: "¥88" },
+    }],
+  }]);
+  assert.equal(organic.organicSlots[0]?.url, GOTO);
+  assert.equal(organic.organicSlots[0]?.listedPrice?.displayed, "¥88");
+  assert.equal(listedPriceText(organic.organicSlots[0]?.listedPrice), "¥88");
+  const bare = normalizeSerp([{
+    items: [{ type: "organic", rank_group: 1, title: "No price", url: "https://shop.example/item", domain: "shop.example" }],
+  }]);
+  assert.equal(bare.organicSlots[0]?.listedPrice, null);
+  assert.equal(listedPriceText(bare.organicSlots[0]?.listedPrice), "未知");
+  assert.equal(JSON.stringify(bare.organicSlots).includes(String(PRODUCTS[0]?.priceUsd[0])), false);
 });
 
 test("a saved regular result has no photo, and the advanced item keeps its own thumbnail and goto link", () => {
@@ -517,7 +552,10 @@ test("opening the page does not schedule a billed pick, and the copy keeps sourc
   assert.match(screen, /重新请求（会计费）/);
   assert.match(screen, /无图/);
   assert.match(screen, /加上主图之前/);
-  assert.match(screen, /h-44 w-44/);
+  assert.match(screen, /h-80 w-80/);
+  assert.match(screen, /width=\{320\}/);
+  assert.match(screen, /参考标价/);
+  assert.match(screen, /object-cover/);
   assert.equal(screen.includes("unsplash"), false);
   assert.equal(screen.includes("picsum"), false);
   assert.equal(pick.includes("unsplash"), false);
@@ -703,8 +741,11 @@ test("a seed run expands, measures, recommends, and writes volume; exact words s
     "DataForSEO SERP / Shopping 需核实",
   ]);
   assert.equal(seed.body.recommendations.some((item) => item.title === PRODUCTS[0]?.nameZh || item.title === PRODUCTS[0]?.nameEn), false);
-  assert.equal(JSON.stringify(seed.body.recommendations).includes("19.99"), false);
+  assert.equal(shopping?.listedPrice?.amount, 19.99);
+  assert.equal(shopping?.listedPrice?.displayed, null);
+  assert.equal(shopping?.sales, null);
   const listing = seed.body.recommendations.find((item) => item.keyword === "earbuds");
+  assert.equal(listing?.listedPrice, null);
   assert.equal(listing?.listingKind, "organic");
   assert.equal(listing?.imageUrl, "https://api.dataforseo.com/cdn/i/earbuds.jpg");
   assert.equal(listing?.url, "https://www.google.com/goto?url=https%3A%2F%2Fother.example%2Fitem");

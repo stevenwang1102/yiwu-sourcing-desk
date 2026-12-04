@@ -1,5 +1,5 @@
 import { DFS_MODES, IDEAS_ROW_CAP, RELATED_LIMIT, SERP_EXTRA_CAP, SERP_FEATURED_CAP, SERP_ORGANIC_CAP, SERP_PAID_CAP, SERP_PRODUCT_CAP, TRENDS_RISING_CAP, TRENDS_TOP_CAP, pricePath, type DfsMode } from "./constants";
-import type { DfsKeywordRow, DfsPriceQuote, DfsSerpItem, DfsSerpProduct } from "./types";
+import type { DfsKeywordRow, DfsListedPrice, DfsPriceQuote, DfsSerpItem, DfsSerpProduct } from "./types";
 import { emptyVolumeWindow, monthStamp, readMonthlySearches, type DfsVolumeWindow } from "./volume-window";
 
 export interface Envelope {
@@ -348,6 +348,25 @@ export function displayableImageUrl(value: unknown, unpack = true) {
   return absolute;
 }
 
+/**
+ * Price already on this SERP item.
+ * `displayed_price` is kept as written. `current` is kept only when it is a finite number above 0.
+ * `regular` is not used in place of a missing current. Nothing is converted.
+ */
+export function readListedPrice(record: Record<string, unknown> | null): DfsListedPrice | null {
+  if (!record) return null;
+  const price = asRecord(record.price);
+  if (!price) return null;
+  const displayedRaw = typeof price.displayed_price === "string" ? price.displayed_price.trim() : "";
+  const displayed = displayedRaw || null;
+  const current = price.current;
+  const amount = typeof current === "number" && Number.isFinite(current) && current > 0 ? current : null;
+  const currencyRaw = typeof price.currency === "string" ? price.currency.trim() : "";
+  const currency = currencyRaw || null;
+  if (!displayed && amount == null) return null;
+  return { displayed, amount, currency };
+}
+
 /** First displayable image on a SERP item. Listing links are not treated as photos. */
 export function readItemImageUrl(record: Record<string, unknown> | null) {
   if (!record) return null;
@@ -390,7 +409,7 @@ function pushSerpProduct(products: DfsSerpProduct[], value: unknown, kind: DfsSe
   const url = primary ?? httpUrl(record.marketplace_url);
   const domain = cleanSerpText(record.domain, 200);
   if (!title && !url) return;
-  products.push({ kind, title, url, domain, imageUrl: readItemImageUrl(record) });
+  products.push({ kind, title, url, domain, imageUrl: readItemImageUrl(record), listedPrice: readListedPrice(record) });
 }
 
 function positiveRank(value: unknown) {
@@ -415,6 +434,7 @@ function readSerpItem(value: unknown, kind: DfsSerpItem["kind"]): DfsSerpItem | 
     domain,
     description,
     imageUrl: readItemImageUrl(record),
+    listedPrice: readListedPrice(record),
   };
 }
 

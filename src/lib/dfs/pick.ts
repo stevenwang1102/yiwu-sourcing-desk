@@ -1,5 +1,5 @@
 import { BROWSER_CACHE_TTL_MS, PICK_PRODUCTS_PER_KEYWORD, PICK_SERP_CAP, VOLUME_KEYWORD_CAP } from "./constants";
-import type { DfsKeywordRow, DfsLookupResponse, DfsPublicError, DfsSerpItem, DfsSerpResponse } from "./types";
+import type { DfsKeywordRow, DfsListedPrice, DfsLookupResponse, DfsPublicError, DfsSerpItem, DfsSerpResponse } from "./types";
 import { parseLookupInput } from "./validate";
 import { monthStamp, volumeWindowOf, type DfsMonthPoint } from "./volume-window";
 
@@ -86,6 +86,8 @@ export interface PickRecommendation {
   sales: null;
   /** Displayable image from the SERP item. Null means 无图, not a substitute photo. */
   imageUrl: string | null;
+  /** Search-result list price. Null means 未知, not 0 and not a price copied from another row. */
+  listedPrice: DfsListedPrice | null;
   sources: [string, string];
 }
 
@@ -278,6 +280,15 @@ export function salesLabel(sales: null) {
   return sales == null ? "未知" : "未知";
 }
 
+/** Visible reference price. Prefers the API's own price string. Does not convert currency. */
+export function listedPriceText(price: DfsListedPrice | null | undefined) {
+  if (!price) return "未知";
+  if (price.displayed) return price.displayed;
+  if (price.amount == null) return "未知";
+  const amount = String(price.amount);
+  return price.currency ? `${amount} ${price.currency}` : amount;
+}
+
 export function latestMonthText(point: DfsMonthPoint | null) {
   if (!point) return "未知";
   return `${monthStamp(point)} ${knownOrUnknown(point.volume)}`;
@@ -333,6 +344,7 @@ interface NamedListing {
   url: string | null;
   domain: string | null;
   imageUrl: string | null;
+  listedPrice: DfsListedPrice | null;
   kind: "shopping" | "popular_products" | "organic";
 }
 
@@ -345,6 +357,7 @@ function namedOrganic(items: Array<DfsSerpItem | null>): NamedListing[] {
       url: item.url,
       domain: item.domain,
       imageUrl: item.imageUrl ?? null,
+      listedPrice: item.listedPrice ?? null,
       kind: "organic",
     });
   }
@@ -366,6 +379,7 @@ export function listingsForSerp(serp: DfsSerpResponse): { listings: NamedListing
       url: item.url,
       domain: item.domain,
       imageUrl: item.imageUrl ?? null,
+      listedPrice: item.listedPrice ?? null,
       kind: item.kind,
     });
   }
@@ -410,6 +424,7 @@ export function buildRecommendations(volume: DfsLookupResponse, serps: DfsSerpRe
         url: listing.url,
         domain: listing.domain,
         imageUrl: listing.imageUrl,
+        listedPrice: listing.listedPrice,
         keyword: serp.keyword,
         listingKind: listing.kind,
         listingLabel: listingLabel(listing.kind),

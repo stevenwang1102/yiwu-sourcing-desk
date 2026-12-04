@@ -12,6 +12,7 @@ import {
   competitionText,
   knownOrUnknown,
   latestMonthText,
+  listedPriceText,
   parsePickRequest,
   pickBillPreview,
   salesLabel,
@@ -278,15 +279,19 @@ function PickResult({ result }: { result: PickSuccess }) {
       <Card className="p-4">
         <SectionTitle title="按搜索热度推荐的款" action={<ProvBadge kind={result.recommendations.length ? "verify" : "unknown"} />} />
         <p className="text-sm leading-6 text-muted-foreground">
-          名称、链接和主图按接口返回展示。有购物或热门商品时用那些标题；没有时用搜索列表，并写明这只是搜索结果里的可见度。主图只使用接口给出的图片地址。没有图片，或图片地址是跳转链接、不能当图片显示时，标为无图。不会用起步目录或库存图代替。销量没有接口数字，一律未知。
+          名称、链接和主图按接口返回展示。有购物或热门商品时用那些标题；没有时用搜索列表，并写明这只是搜索结果里的可见度。主图只使用接口给出的图片地址。没有图片，或图片地址是跳转链接、不能当图片显示时，标为无图。不会用起步目录或库存图代替。参考标价是这条搜索结果里的标价，需核实，不是销量，也不是义乌洲凯的报价。没有标价就标未知。销量没有接口数字，一律未知。
         </p>
         {result.recommendations.length ? (
           <div className="mt-3 overflow-x-auto">
-            <table className="w-full min-w-[1100px] text-left text-sm">
+            <table className="w-full min-w-[1480px] text-left text-sm">
               <thead className="text-xs text-muted-foreground">
                 <tr className="border-b">
-                  <th className="py-2 pr-2">主图</th>
+                  <th className="w-80 min-w-80 py-2 pr-3">主图</th>
                   <th className="py-2 pr-2">款</th>
+                  <th className="py-2 pr-2">
+                    参考标价
+                    <span className="mt-0.5 block font-normal">搜索结果标价，需核实</span>
+                  </th>
                   <th className="py-2 pr-2">链接</th>
                   <th className="py-2 pr-2">关联词</th>
                   <th className="py-2 pr-2">月均</th>
@@ -332,11 +337,13 @@ function HeatRow({ row }: { row: PickHeatRow }) {
   );
 }
 
+const MAIN_IMAGE_BOX = "block h-80 w-80 min-h-80 min-w-80 shrink-0";
+
 function ProductImage({ title, imageUrl }: { title: string; imageUrl: string | null }) {
   const [failed, setFailed] = useState(false);
   if (!imageUrl || failed) {
     return (
-      <div className="flex h-44 w-44 flex-col items-center justify-center gap-1 rounded-md border border-dashed bg-muted text-sm text-muted-foreground" role="img" aria-label="无图">
+      <div className={`${MAIN_IMAGE_BOX} flex flex-col items-center justify-center gap-1 rounded-md border border-dashed bg-muted text-sm text-muted-foreground`} role="img" aria-label="无图">
         无图
         <ProvBadge kind="unknown" />
       </div>
@@ -348,9 +355,9 @@ function ProductImage({ title, imageUrl }: { title: string; imageUrl: string | n
     <img
       src={imageUrl}
       alt={title}
-      width={176}
-      height={176}
-      className="h-44 w-44 rounded-md border bg-white object-contain"
+      width={320}
+      height={320}
+      className={`${MAIN_IMAGE_BOX} rounded-md border bg-white object-cover`}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
     />
@@ -361,7 +368,7 @@ function RecommendationRow({ row }: { row: PickRecommendation }) {
   const missing = missingMonthsCopy(row.missingMonths);
   return (
     <tr className="border-b align-top">
-      <td className="py-2 pr-3">
+      <td className="w-80 min-w-80 py-2 pr-3">
         <ProductImage title={row.title} imageUrl={row.imageUrl} />
       </td>
       <td className="py-2 pr-2">
@@ -370,6 +377,10 @@ function RecommendationRow({ row }: { row: PickRecommendation }) {
         <span className="mt-1 block text-xs text-muted-foreground">
           {row.domain ? `接口返回的域名 ${row.domain}` : "接口返回的域名 未知"}
         </span>
+      </td>
+      <td className="py-2 pr-2 whitespace-nowrap">
+        {listedPriceText(row.listedPrice)}
+        <span className="ml-1"><ProvBadge kind={row.listedPrice ? "verify" : "unknown"} /></span>
       </td>
       <td className="py-2 pr-2 break-all">
         {row.url ? (
